@@ -100,29 +100,17 @@ V.write = function(root, params){
   }
   left.appendChild(secHead(tgts ? '원하는 분량' : '개별 문장 분량'));
 
-  // 분량
+  // 분량: 자주 쓰는 길이 + 글자 수 직접 입력
+  let lenEl;
   if(tgts){
-    // 세 가지 기준 + 직접 입력
-    const custom = h('input.len-in', { type:'number', min: 30, max: LIM, step: 10, inputmode:'numeric', placeholder:'직접', 'aria-label':'원하는 글자 수 직접 입력',
-      value: tgts.includes(+dr.target) ? '' : dr.target });
-    const segEl = h('div.seg', tgts.map(t => h('button' + (+dr.target === t ? '.on' : ''), { onclick: e => {
-      dr.target = t; save(); custom.value = '';
-      Array.from(segEl.children).forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, `약 ${t}자`)));
-    custom.addEventListener('input', () => {
-      const v = Math.round(+custom.value); if(!v) return;
-      dr.target = Math.max(30, Math.min(LIM, v)); save();
-      Array.from(segEl.children).forEach(b => b.classList.toggle('on', +b.textContent.replace(/\D/g, '') === dr.target));
-    });
-    custom.addEventListener('change', () => { if(custom.value) custom.value = dr.target; });
-    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)),
-      h('div.row', { style:{ gap:'10px' } }, segEl, h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '또는'), custom, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자'))));
+    lenEl = SGB.lenPick({ presets: tgts.map(t => [t]), value: +dr.target, min: 30, max: LIM, onChange: v => { dr.target = v; save(); } });
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)), lenEl));
   }else{
     const sugg = Math.max(0, Math.min(ownLimitChars - 10, 200));
     dr.target = Math.min(+dr.target || sugg, ownLimitChars) || sugg;
-    const inp = h('input', { type:'number', min: 50, max: ownLimitChars, step: 10, value: dr.target, style:{ width:'110px' }, onchange: e => { dr.target = Math.max(30, Math.min(ownLimitChars, +e.target.value)); save(); } });
+    lenEl = SGB.lenPick({ presets: [100, 150, 200].filter(v => v <= ownLimitChars).map(v => [v]), value: +dr.target, min: 30, max: Math.max(30, ownLimitChars), onChange: v => { dr.target = v; save(); } });
     left.appendChild(h('div.f', { style:{ marginBottom:'18px' } },
-      h('div.lab', h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자`)),
-      h('div.row', inp, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자 정도'))));
+      h('div.lab', h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자 · 직접 적어도 돼요`)), lenEl));
   }
 
   /* 오른쪽: 결과 */
@@ -134,6 +122,16 @@ V.write = function(root, params){
   const genBtn = h('button.btn.primary', { style:{ flex:'1' } }, dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
   const refineIn = h('input', { type:'text', placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
   const lintCount = h('span.tag.gray');
+  // 지금 문장을 원하는 글자 수로 맞추기
+  const fitIn = h('input.len-in', { type:'number', min: 30, max: ownLimitChars, step: 10, inputmode:'numeric', placeholder: String(+dr.target || ''), 'aria-label':'맞출 글자 수' });
+  const fitRow = h('div.ask-len', h('span', '지금 문장을'), fitIn, h('span', '자로'),
+    h('button.btn.sm', { onclick: () => {
+      const n = Math.round(+fitIn.value || +dr.target);
+      if(!n || n < 30) return toast('30자 이상으로 적어 주세요');
+      if(n > ownLimitChars) return toast(`이 칸은 ${ownLimitChars}자까지예요`);
+      dr.target = n; save(); lenEl && lenEl.set(n); lastPrompt = null;
+      doRefine(`전체 분량을 한글 약 ${n}자(공백 포함)로 맞춰 주세요. 내용은 유지하고, 늘릴 때는 입력에 있는 사실만 더 자세히 써 주세요.`);
+    } }, '맞추기'));
   const verify = h('details.verify', h('summary', '입력 전 확인 ', h('span', '기재요령 19쪽 · 스스로 점검')),
     [['fact', '학생의 실제 수행과 다른 허위·과장 내용이 없어요'], ['rule', '기재요령 유의사항(금지 항목·명사형 종결 등)을 지켰어요'], ['mine', '교사인 내가 관찰한 사실로 직접 확인했어요']].map(([k, l]) =>
       h('label', h('input', { type:'checkbox', checked: !!dr.checks[k], onchange: e => { dr.checks[k] = e.target.checked; save(); } }), h('span', l))));
@@ -150,7 +148,8 @@ V.write = function(root, params){
       h('button', { onclick: () => showPrompt() }, 'AI에게 보내는 내용')),
     h('div.paper-sec', h('div.paper-sec-h', h('b', 'AI에게 고쳐 달라고 하기')),
       h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
-      h('div.chips.sm', ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q)))),
+      h('div.chips.sm', ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q))),
+      fitRow),
     h('div.paper-sec', h('div.paper-sec-h', h('b', '자동 점검'), lintCount), lintBox),
     verify);
 

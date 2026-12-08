@@ -398,7 +398,7 @@ V.bank = function(root, params){
       h('label.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '활동 설명'), h('span.ask', have.length ? '비워 두면 기준 표현만 보고 써요' : '어떤 활동이었는지 한두 줄')), facts),
       h('div.ai-var-opts',
         h('div', h('span.bank-cap', '개수'), seg([3, 5, 8].filter(n => n <= room).concat(room < 3 ? [room] : []).map(n => [n, n + '개']), count, v => count = v)),
-        h('div', h('span.bank-cap', '분량'), seg([[40, '짧게'], [60, '보통'], [90, '길게']], target, v => target = v)),
+        h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => target = v })),
         h('div', h('span.bank-cap', '갈래'), seg([['same', '표현만 다르게'], ['level', '수준별 (잘함→노력)']], style, v => style = v))),
       h('div.row', { style:{ marginTop:'14px' } }, go),
       out),
