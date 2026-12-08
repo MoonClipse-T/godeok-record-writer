@@ -237,16 +237,9 @@ V.write = function(root, params){
   genBtn.addEventListener('click', generate);
   function doCopy(){
     if(!ta.value.trim()) return toast('복사할 문장이 없어요');
-    const allChecked = ['fact', 'rule', 'mine'].every(k => dr.checks[k]);
+    // 체크하지 않아도 바로 복사 (입력 전 확인 목록은 스스로 점검용으로 남겨 둠)
     const stop = E.lint(ta.value, area, { limitChars: ownLimitChars }).filter(x => x.level === 'stop');
-    if(!allChecked || stop.length){
-      modal('복사하기 전에', h('div',
-        stop.length ? h('div.callout.warn', h('span.ic', '!'), h('p', `입력 불가로 표시된 곳이 ${stop.length}건 있어요: `, stop.map(x => x.hit).join(' / '))) : null,
-        !allChecked ? h('p', '아래 "입력 전 확인" 3가지를 체크해 주세요. AI가 만든 글을 그대로 입력하는 것은 금지되어 있고(기재요령 19쪽), 허위·과장 여부와 유의사항 준수를 교사가 직접 확인해야 해요.') : null),
-        [{ label:'돌아가기' }, { label:'그래도 복사', run: () => copyText(ta.value) }]);
-      return;
-    }
-    copyText(ta.value);
+    copyText(ta.value).then(ok => { if(ok && stop.length) toast(`복사했어요 · 입력 불가 표시 ${stop.length}건은 한 번 더 확인해 주세요`); });
   }
   function showPrompt(){
     const p = lastPrompt || makePrompt();
