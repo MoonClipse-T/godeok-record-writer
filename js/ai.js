@@ -143,6 +143,40 @@ function refinePrompt(base, current, ask){
     { role:'user', content: mask(`수정 요청: ${ask}\n\n작성 원칙과 분량을 그대로 지키고, 입력에 없는 사실은 추가하지 마세요. 수정한 문장 전체만 출력하세요(제외 내용이 있으면 --- 아래에).`) }
   ]};
 }
+/* 문장 은행: 같은 활동을 서로 다른 표현 여러 개로 */
+function variantPrompt(p){
+  // p: {area, subj, title, facts, base:[], have:[], count, targetChars, style:'same'|'level'}
+  const sys = [
+    '당신은 한국 중학교 교사의 학교생활기록부 문장 작성을 돕는 보조자입니다.',
+    '같은 활동을 한 여러 학생의 기록이 서로 똑같아지지 않도록, 한 활동을 서로 다른 표현 여러 개로 써 줍니다. 교사가 학생마다 하나씩 골라 넣고 그 학생만의 관찰 내용을 덧붙입니다.',
+    '',
+    '[작성 원칙]', ...STYLE.map((s, i) => `${i + 1}. ${s}`),
+    '', '[항목 안내] ' + AREA_STYLE[p.area],
+    '', '[다르게 쓰는 방법]',
+    '1. 교사가 준 활동 사실만 쓴다. 입력에 없는 사실, 결과, 수치, 작품명을 지어내지 않는다.',
+    '2. 문장마다 서술 순서, 문장 구조, 동사와 명사 선택, 강조하는 측면(개념 이해, 탐구 과정, 기능, 태도, 협력)을 바꾼다.',
+    '3. 문장끼리 첫 어절과 끝맺음 표현이 되도록 겹치지 않게 한다. 어순만 바꾼 비슷한 문장은 만들지 않는다.',
+    '4. [이미 있는 표현]과도 겹치지 않게 쓴다.',
+    p.style === 'level'
+      ? '5. 성취 정도가 다른 학생에게 쓸 수 있도록 앞쪽 문장은 깊이 있게 해낸 모습, 뒤쪽으로 갈수록 기본을 해낸 모습과 노력하는 모습으로 쓴다. 부정적인 표현 대신 성장 가능성으로 쓴다.'
+      : '5. 모든 문장은 같은 수준의 성취를 나타내며 표현만 다르다.',
+    '6. 학생 이름, "이 학생은" 같은 주어를 쓰지 않는다. 문장마다 명사형 어미(~함, ~임, ~보임)로 끝낸다.',
+    '', `[분량] 표현 하나당 한글 약 ${p.targetChars}자(1~2문장).`,
+    '', `[출력 형식] 정확히 ${p.count}줄. 한 줄에 표현 하나씩 완성 문장만 쓴다. 번호, 기호, 따옴표, 설명, 빈 줄을 넣지 않는다.`,
+    '', '[참고: 학교생활기록부 기재요령 및 학교 연수자료 원문 발췌]', ruleText(p.area)
+  ].join('\n');
+  let user = `[항목] ${window.AREAS[p.area].full}${p.subj ? ' · ' + p.subj : ''}\n[활동] ${p.title || '(제목 없음)'}`;
+  if(p.facts) user += `\n\n[활동 설명]\n${p.facts}`;
+  if(p.base && p.base.length) user += `\n\n[교사가 쓴 기준 문장]\n${p.base.join('\n')}`;
+  if(p.have && p.have.length) user += `\n\n[이미 있는 표현 — 겹치지 말 것]\n${p.have.join('\n')}`;
+  user += `\n\n위 활동을 서로 다른 표현 ${p.count}개로 써 주세요.`;
+  return { system: mask(sys), user: mask(user) };
+}
+function splitLines(t){
+  return String(t || '').split(/\n+/)
+    .map(x => x.trim().replace(/^(\d+\s*[.)]|[-*•·]|[A-Pa-p]\s*[.)])\s*/, '').replace(/^["“']|["”']$/g, '').trim())
+    .filter(x => x.length > 8 && !/^-{3,}/.test(x) && !/^(제외|참고)\s*[:：]/.test(x));
+}
 function splitResult(t){
   const s = String(t || '').trim().replace(/^["“]|["”]$/g, '');
   const parts = s.split(/\n\s*-{3,}\s*\n?/);
@@ -314,5 +348,5 @@ async function test(p, key){
   return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, splitResult, run, mask, test, promptAsText };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, variantPrompt, splitLines, splitResult, run, mask, test, promptAsText };
 })();

@@ -84,6 +84,7 @@ V.guide = function(root, params){
         h('div.card', h('h3', { style:{ marginBottom:'10px' } }, '이건 빼요'),
           h('ul.rule-list', X.x.map(t => h('li', h('span.x', '✕'), h('span', t)))),
           h('a.btn.primary.sm', { href: '#write-' + A.key, style:{ marginTop:'16px' } }, A.name + ' 쓰러 가기 →'))),
+      sameAct(A),
       src(A.ruleKeys)));
   }
 
@@ -103,6 +104,16 @@ V.guide = function(root, params){
 
   if(params.a){ const el = document.getElementById('g-' + params.a); if(el) setTimeout(() => el.scrollIntoView({ block:'start' }), 30); }
 };
+/* 같은 활동을 한 학생이 여럿일 때 (영역별 작성 요령) */
+function sameAct(A){
+  const X = (window.SAME_ACT || {})[A.key]; if(!X) return null;
+  return h('div.same-act',
+    h('div.same-act-h', h('b', '같은 활동을 한 학생이 여럿일 때'), h('span', '기재요령: 개별적 특성이 드러나지 않는 활동실적의 단순한 나열식 입력은 지양')),
+    h('ol', X.tips.map(t => h('li', t))),
+    X.bank
+      ? h('button.btn.sm', { onclick: () => SGB.go('bank', {}) }, '문장 은행 열기 →')
+      : h('button.btn.sm', { onclick: () => SGB.go('write-' + A.key, { t:'assign' }) }, '② 문장 배정 열기 →'));
+}
 function src(keys){
   const X = window.RULE_EXCERPTS || {};
   return h('div', { style:{ marginTop:'10px' } }, keys.filter(k => X[k] && X[k].t).map(k => h('details.src', h('summary', '원문 보기 · ' + X[k].src), h('pre', X[k].t))));

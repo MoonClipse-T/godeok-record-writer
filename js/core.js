@@ -4,9 +4,9 @@
 const KEY = 'sgb-archive.v1';
 
 /* ── 저장소: localStorage가 막혀 있으면 메모리로 대체 */
-let mem = null;
-function rawGet(){ try{ return localStorage.getItem(KEY); }catch(e){ return mem; } }
-function rawSet(v){ try{ localStorage.setItem(KEY, v); }catch(e){ mem = v; } }
+let mem = null, durable = true, lastSaved = null;
+function rawGet(){ try{ return localStorage.getItem(KEY); }catch(e){ durable = false; return mem; } }
+function rawSet(v){ try{ localStorage.setItem(KEY, v); durable = true; }catch(e){ mem = v; durable = false; } lastSaved = new Date(); }
 
 const DEFAULT = () => ({
   v:1,
@@ -16,7 +16,8 @@ const DEFAULT = () => ({
   attendance:{ records:[], files:[] },  // records:{date,num,name,type,periods[],reason,src}
   activities:[],          // {id, area, date, name, periods[], grades[], sentences[{id,text}], memo}
   overrides:{},           // { num: { actId: 'in'|'out' } }
-  drafts:{}               // { area: { key: {fields, subject, subj, text, checks, at} } }
+  drafts:{},              // { area: { key: {fields, subject, subj, text, checks, at} } }
+  bank:{ sets:[] }        // 문장 은행: 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 골라 넣기
 });
 
 const S = {
@@ -28,12 +29,15 @@ const S = {
     if(!d || typeof d !== 'object') d = base;
     // 빠진 키 채우기
     for(const k of Object.keys(base)) if(d[k] === undefined) d[k] = base[k];
+    if(!d.bank || !Array.isArray(d.bank.sets)) d.bank = { sets: [] };
     d.settings = Object.assign(base.settings, d.settings||{});
     d.settings.ai = Object.assign(DEFAULT().settings.ai, d.settings.ai||{});
     this.data = d; return d;
   },
   save(){ rawSet(JSON.stringify(this.data)); document.dispatchEvent(new CustomEvent('sgb:saved')); },
   reset(){ this.data = DEFAULT(); this.save(); },
+  // 저장 상태: durable=false 이면 브라우저가 저장을 막아 새로고침하면 사라짐
+  status(){ try{ const k = KEY + '.probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); }catch(e){ durable = false; } return { durable, lastSaved, bytes: (rawGet() || '').length }; },
   get d(){ return this.data || this.load(); }
 };
 

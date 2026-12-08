@@ -20,7 +20,8 @@ V.write = function(root, params){
   const bucket = d.drafts[area] = d.drafts[area] || {};
   const dr = bucket[key] = bucket[key] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' };
   const save = () => { dr.at = new Date().toISOString(); S.save(); };
-  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined }, p); SGB.go('write-' + area, q); };
+  const twoPart = area === 'jayul' || area === 'career';
+  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined, t: twoPart ? 'write' : undefined }, p); SGB.go('write-' + area, q); };
   lastPrompt = null;
 
   // 공통 예시문 (자율·자치 / 진로)
@@ -36,6 +37,16 @@ V.write = function(root, params){
   root.appendChild(h('header.ph',
     h('div.crumbs', 'AI와 함께 쓰기 · ', h('span.tag.' + A.tint, A.name), ' · 입력: ', A.who),
     h('h1', A.full), h('p.lead', A.lead)));
+
+  /* 자율·자치 / 진로: ① 예시문 넣기 → ② 문장 배정 → ③ 학생별 개인 문장 */
+  if(twoPart){
+    const hasActs = E.activitiesFor(area, +(params.term || d.settings.term)).some(a => a.sentences.length);
+    const tab = ['acts', 'assign', 'write'].includes(params.t) ? params.t : (hasActs ? 'write' : 'acts');
+    root.appendChild(h('div.tabs.step-tabs', [['acts', '1', '예시문 넣기'], ['assign', '2', '문장 배정'], ['write', '3', '학생별 개인 문장']].map(([k, n, l]) =>
+      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.num : '', term: params.term }) }, h('span.step-n', n), l))));
+    if(tab === 'acts'){ V.activities(root, { embed: area, term: params.term }); return; }
+    if(tab === 'assign'){ V.assign(root, { embed: area, term: params.term }); return; }
+  }
 
   /* 학생 고르기 */
   const idx = students.findIndex(s => s.num === num);
@@ -53,22 +64,29 @@ V.write = function(root, params){
 
   /* 왼쪽: 입력 칸 */
   const left = h('div');
-  left.appendChild(h('div.card', { style:{ padding:'18px 20px', marginBottom:'18px', background:'var(--surface-soft)' } },
-    h('h3', { style:{ fontSize:'14.5px', marginBottom:'8px' } }, '꼭 지킬 것'),
-    h('ul.must', { style:{ margin:0 } }, A.musts.map(m => h('li', m))),
-    h('a', { href:'#guide', onclick: e => { e.preventDefault(); SGB.go('guide', { a: area }); }, style:{ fontSize:'13px' } }, '이 영역 기재 기준 자세히 보기 →')));
+  left.appendChild(h('div.must-card',
+    h('div.must-h', h('b', '꼭 지킬 것'), h('a', { href:'#guide', onclick: e => { e.preventDefault(); SGB.go('guide', { a: area }); } }, '기재 기준 자세히 →')),
+    h('ul.must', A.musts.map(m => h('li', m))),
+    window.SAME_ACT && window.SAME_ACT[area] ? h('div.must-same', h('b', '같은 활동을 한 학생이 여럿이면'), h('span', window.SAME_ACT[area].short),
+      window.SAME_ACT[area].bank ? h('a', { href:'#bank', onclick: e => { e.preventDefault(); SGB.go('bank', {}); } }, '문장 은행 →')
+        : h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign' }); } }, '② 문장 배정 →')) : null));
+  let secNo = 0;
+  const secHead = (title, sub) => h('div.sec-h', h('span.sec-n', String(++secNo)), h('b', title), sub ? h('span', sub) : null);
 
   if(area === 'seteuk'){
-    left.appendChild(h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '과목'), h('span.ask', '과목마다 확인할 칸이 달라져요')),
+    left.appendChild(secHead('과목 고르기', '과목마다 확인할 칸이 달라져요'));
+    left.appendChild(h('div.f', { style:{ marginBottom:'26px' } },
       h('div.chips', Object.keys(window.SUBJECTS).map(k => h('span.chip' + (k === subject ? '.on' : ''), { onclick: () => { d.settings.lastSubject = k; S.save(); nav({ subj: k }); } }, k)))));
   }
   const tgts = TARGETS[area];
   if(!dr.target) dr.target = tgts ? tgts[1] : Math.min(250, ownLimitChars);
 
+  left.appendChild(secHead(area === 'seteuk' ? '수업에서 본 장면' : '관찰한 내용', '칸마다 한두 줄, 완성된 문장이 아니어도 돼요'));
   for(const f of F){
     if(f.type === 'subject'){ left.appendChild(subjectBox(subject, dr, save)); continue; }
     left.appendChild(fieldEl(f, dr, save));
   }
+  left.appendChild(secHead(tgts ? '원하는 분량' : '개별 문장 분량'));
 
   // 분량
   if(tgts){
@@ -84,14 +102,14 @@ V.write = function(root, params){
       Array.from(segEl.children).forEach(b => b.classList.toggle('on', +b.textContent.replace(/\D/g, '') === dr.target));
     });
     custom.addEventListener('change', () => { if(custom.value) custom.value = dr.target; });
-    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '원하는 분량'), h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)),
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)),
       h('div.row', { style:{ gap:'10px' } }, segEl, h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '또는'), custom, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자'))));
   }else{
     const sugg = Math.max(0, Math.min(ownLimitChars - 10, 200));
     dr.target = Math.min(+dr.target || sugg, ownLimitChars) || sugg;
     const inp = h('input', { type:'number', min: 50, max: ownLimitChars, step: 10, value: dr.target, style:{ width:'110px' }, onchange: e => { dr.target = Math.max(30, Math.min(ownLimitChars, +e.target.value)); save(); } });
     left.appendChild(h('div.f', { style:{ marginBottom:'18px' } },
-      h('div.lab', h('b', '개별 문장 분량'), h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자`)),
+      h('div.lab', h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자`)),
       h('div.row', inp, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자 정도'))));
   }
 
@@ -103,8 +121,8 @@ V.write = function(root, params){
   const modeTag = h('span.tag.gray', AI.modeLabel());
   const genBtn = h('button.btn.primary', { style:{ flex:'1' } }, dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
   const refineIn = h('input', { type:'text', placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
-  const verify = h('div.verify',
-    h('b', { style:{ display:'block', marginBottom:'4px', color:'var(--d-yellow)' } }, '입력 전 확인 (기재요령 19쪽)'),
+  const lintCount = h('span.tag.gray');
+  const verify = h('details.verify', h('summary', '입력 전 확인 ', h('span', '기재요령 19쪽 · 스스로 점검')),
     [['fact', '학생의 실제 수행과 다른 허위·과장 내용이 없어요'], ['rule', '기재요령 유의사항(금지 항목·명사형 종결 등)을 지켰어요'], ['mine', '교사인 내가 관찰한 사실로 직접 확인했어요']].map(([k, l]) =>
       h('label', h('input', { type:'checkbox', checked: !!dr.checks[k], onchange: e => { dr.checks[k] = e.target.checked; save(); } }), h('span', l))));
 
@@ -113,28 +131,46 @@ V.write = function(root, params){
     ta,
     h('div.meter', h('div.meter-bar', meterBar), meterTxt),
     notesBox,
-    h('div', { style:{ padding:'0 16px 14px' } },
-      h('div.row', genBtn, h('button.btn', { onclick: () => doCopy() }, '복사')),
-      h('div.row', { style:{ marginTop:'8px' } },
-        h('button.btn.sm', { onclick: () => SGB_SPELL.open(() => ta.value, t => { ta.value = t; dr.text = t; save(); refresh(); }) }, '맞춤법 검사'),
-        h('button.btn.sm', { onclick: () => { SGB.go('mine', { a: area, sel: area + '§' + key }); } }, '문장별로 고치기 · 모아 보기')),
+    h('div.paper-act', genBtn, h('button.btn', { onclick: () => doCopy() }, '복사')),
+    h('div.paper-tools',
+      h('button', { onclick: () => SGB_SPELL.open(() => ta.value, t => { ta.value = t; dr.text = t; save(); refresh(); }) }, '맞춤법 검사'),
+      h('button', { onclick: () => { SGB.go('mine', { a: area, sel: area + '§' + key }); } }, '문장별로 고치기'),
+      h('button', { onclick: () => showPrompt() }, 'AI에게 보내는 내용')),
+    h('div.paper-sec', h('div.paper-sec-h', h('b', 'AI에게 고쳐 달라고 하기')),
       h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
-      h('div.chips', { style:{ marginTop:'8px' } }, ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q)))),
-    h('div', { style:{ borderTop:'1px solid var(--hair-soft)', padding:'10px 16px 0' } }, h('b', { style:{ fontSize:'13px', color:'var(--ink)' } }, '자동 점검'), lintBox),
-    verify,
-    h('div', { style:{ padding:'10px 16px', borderTop:'1px solid var(--hair-soft)' } },
-      h('button.btn.ghost.sm', { onclick: () => showPrompt() }, 'AI에게 보내는 내용 보기')));
+      h('div.chips.sm', ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q)))),
+    h('div.paper-sec', h('div.paper-sec-h', h('b', '자동 점검'), lintCount), lintBox),
+    verify);
 
   const right = h('div.out-pane', paper);
   if(common){
     right.appendChild(h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
       h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', `약 ${Math.ceil(commonBytes / 3)}자`)),
       h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, common),
-      h('a', { href: '#assign', onclick: e => { e.preventDefault(); SGB.go('assign', { g: area }); }, style:{ fontSize:'12.5px' } }, '문장 배정에서 확인 →')));
+      h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 확인 →')));
   }else if((area === 'jayul' || area === 'career') && student){
-    right.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginTop:'10px' } }, '배정된 공통 예시문이 없어요. ', h('a', { href:'#activities' }, '활동 예시문 넣기 →')));
+    right.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginTop:'10px' } }, '배정된 공통 예시문이 없어요. ', h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'acts' }); } }, '① 예시문 넣기 →')));
   }
   if(area === 'career') right.appendChild(hopeBox(dr));
+  if(['seteuk', 'club', 'haengteuk'].includes(area)) right.appendChild(bankBox());
+
+  function bankBox(){
+    const got = student && V.bankFor ? V.bankFor(area, student.num, subject) : [];
+    if(!got.length) return h('div.bank-hint', h('b', '같은 활동을 한 학생이 여럿이면'),
+      h('p', '활동마다 표현을 여러 개 만들어 두고 학생마다 다르게 고르는 '), h('a', { href:'#bank', onclick: e => { e.preventDefault(); SGB.go('bank', {}); } }, '문장 은행 →'));
+    return h('div.card.bank-card', got.map(g => h('div.bank-got',
+      h('div.row', h('b', '문장 은행 조합'), h('span.tag.gray', V.bankSetLabel(g.set)), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(g.text) / 3)}자`)),
+      h('p', g.text),
+      h('div.row', { style:{ gap:'8px' } },
+        h('button.btn.sm.dark', { onclick: () => {
+          const cur = ta.value.trim();
+          const put = t => { ta.value = t; dr.text = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); };
+          if(!cur) return put(g.text);
+          modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '문장 은행 조합으로 바꿀까요, 지금 글 뒤에 붙일까요?'),
+            [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(cur + ' ' + g.text) }, { label:'바꾸기', primary: true, run: () => put(g.text) }]);
+        } }, '완성 문장에 넣기'),
+        h('button.btn.ghost.sm', { onclick: () => SGB.go('bank', { set: g.set.id, t:'students', g: g.group.id }) }, '문장 은행에서 고치기')))));
+  }
 
   root.appendChild(h('div.writer', left, right));
 
@@ -158,6 +194,9 @@ V.write = function(root, params){
       h('span', common ? `개별 ${Math.ceil(b / 3)}자 + 공통 ${Math.ceil(commonBytes / 3)}자` : `${t.replace(/\s/g, '').length}자 (공백 제외) · ${t.length}자 (공백 포함)`),
       h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
     const items = E.lint(t, area, { limitChars: ownLimitChars });
+    const nStop = items.filter(x => x.level === 'stop').length;
+    lintCount.className = 'tag ' + (!t.trim() ? 'gray' : nStop ? 'stop' : items.length ? 'check' : 'ok');
+    lintCount.textContent = !t.trim() ? '대기' : nStop ? `입력 불가 ${nStop}` : items.length ? `확인 ${items.length}` : '통과';
     clear(lintBox);
     if(!t.trim()) lintBox.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--stone)', margin:'6px 0' } }, '문장이 생기면 금지 표현·종결 어미·분량을 바로 점검해요.'));
     else if(!items.length) lintBox.appendChild(h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요. 그래도 마지막 확인은 선생님 눈으로!')));

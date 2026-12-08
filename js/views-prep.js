@@ -1,4 +1,4 @@
-/* 준비하기 화면: 명렬표 · 출결 · 활동 예시문 · 문장 배정 */
+/* 준비하기 화면: 명렬표 · 출결  (활동 예시문 · 문장 배정은 자율·자치 / 진로 작성 화면 안의 탭으로) */
 (function(){
 'use strict';
 const { S, h, clear, toast, modal, confirmBox, copyText, download, dropZone, fmtDate, termOf, neisBytes, uid } = SGB;
@@ -183,7 +183,9 @@ V.attendance = function(root){
       if(await confirmBox('출결 전체 지우기', '올린 출결 기록을 모두 지울까요?', '모두 지우기')){ att.records = []; att.files = []; S.save(); V.rerender(); } } }, '출결 전체 지우기')));
   }
   root.appendChild(recCard);
-  root.appendChild(nextBtn('#activities', '다음: 활동 예시문'));
+  root.appendChild(h('div.row.end', { style:{ marginTop:'20px', gap:'10px' } },
+    h('button.btn', { onclick: () => SGB.go('write-jayul', { t:'acts' }) }, '자율·자치 예시문 넣기 →'),
+    h('button.btn.primary', { onclick: () => SGB.go('write-career', { t:'acts' }) }, '진로 예시문 넣기 →')));
 };
 function askMonth(fname){
   return new Promise(res => {
@@ -197,8 +199,9 @@ function askMonth(fname){
 V.activities = function(root, params){
   const d = S.d;
   const term = +(params.term || d.settings.term);
-  root.appendChild(pageHead('준비하기 · 3단계', '활동 예시문',
-    '부서에서 받은 자율·자치·진로 예시문 파일을 올리면, 2026 창체 운영계획의 날짜·교시와 자동으로 짝지어요. 활동마다 예시문을 직접 붙여넣어도 돼요.'));
+  const g = params.embed === 'career' ? 'career' : 'jayul';
+  const goTerm = t => SGB.go('write-' + g, { t:'acts', term: t });
+  const AREA_LIST = g === 'career' ? [['진로','yellow']] : [['자율','lavender'], ['자치','lavender']];
 
   root.appendChild(h('div.card',
     h('h2', '예시문 파일 올리기'),
@@ -228,13 +231,13 @@ V.activities = function(root, params){
     }, true)));
 
   const head = h('div.row', { style:{ margin:'28px 0 12px' } }, h('h2', { style:{ fontSize:'22px' } }, `${term}학기 활동`), h('span.spacer'),
-    termSeg(term, t => SGB.go('activities', { term: t })),
-    h('button.btn.sm', { onclick: () => editActivity(null, term) }, '+ 활동 추가'));
+    termSeg(term, goTerm),
+    h('button.btn.sm', { onclick: () => editActivity(null, term, AREA_LIST[0][0]) }, '+ 활동 추가'));
   root.appendChild(head);
   root.appendChild(h('p', { style:{ margin:'-4px 0 16px', color:'var(--steel)', fontSize:'14px' } },
     `${d.settings.grade}학년에 해당하는 활동만 보여요. 교시가 틀리면 [고치기]로 바로잡아 주세요 — 출결 대조의 기준이에요.`));
 
-  for(const [area, tint] of [['자율','lavender'], ['자치','lavender'], ['진로','yellow']]){
+  for(const [area, tint] of AREA_LIST){
     const acts = d.activities.filter(a => a.area === area && termOf(a.date) === term && (!a.grades || !a.grades.length || a.grades.includes(+d.settings.grade)))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.periods[0]||0) - (b.periods[0]||0));
     const withS = acts.filter(a => a.sentences.length).length;
@@ -242,7 +245,7 @@ V.activities = function(root, params){
     if(!acts.length) root.appendChild(h('p.muted', { style:{ color:'var(--stone)', fontSize:'14px' } }, '이 학기에 등록된 활동이 없어요.'));
     for(const a of acts) root.appendChild(actCard(a));
   }
-  root.appendChild(nextBtn('#assign', '다음: 문장 배정'));
+  root.appendChild(h('div.row.end', { style:{ marginTop:'20px' } }, h('button.btn.primary', { onclick: () => SGB.go('write-' + g, { t:'assign', term }) }, '다음: ② 문장 배정 →')));
 
   function actCard(a){
     const open = a.sentences.length > 0;
@@ -269,9 +272,9 @@ V.activities = function(root, params){
       body);
   }
 };
-function editActivity(a, term){
+function editActivity(a, term, defArea){
   const d = S.d, isNew = !a;
-  a = a || { id: uid('act'), area:'자율', date: window.TERMS[term].start, name:'', periods: [], grades: [], sentences: [], custom: true };
+  a = a || { id: uid('act'), area: defArea || '자율', date: window.TERMS[term].start, name:'', periods: [], grades: [], sentences: [], custom: true };
   const name = h('input', { type:'text', value: a.name, placeholder:'예: 정보통신 윤리교육' });
   const date = h('input', { type:'date', value: a.date });
   const area = sel(['자율','자치','진로'], a.area, () => {});
@@ -301,14 +304,10 @@ function editActivity(a, term){
 /* ════════ 4. 문장 배정 ════════ */
 V.assign = function(root, params){
   const d = S.d;
-  const group = params.g === 'career' ? 'career' : 'jayul';
+  const group = (params.embed || params.g) === 'career' ? 'career' : 'jayul';
   const term = +(params.term || d.settings.term);
-  const go = (g, t) => SGB.go('assign', { g, term: t });
-  root.appendChild(pageHead('준비하기 · 4단계', '문장 배정',
-    '출결과 대조해 그 시간에 있었던 학생에게만 예시문을 넣고, 같은 예시문이 몰리지 않도록 골고루 나눠요. 칸을 눌러 직접 넣고 뺄 수도 있어요.'));
-
-  const tabs = h('div.tabs', [['jayul', '자율·자치활동'], ['career', '진로활동']].map(([g, l]) => h('button' + (g === group ? '.on' : ''), { onclick: () => go(g, term) }, l)));
-  root.appendChild(tabs);
+  const go = (g, t) => SGB.go('write-' + g, { t:'assign', term: t });
+  root.appendChild(h('p.tab-lead', '출결과 대조해 그 시간에 있었던 학생에게만 예시문을 넣고, 같은 예시문이 몰리지 않도록 골고루 나눠요. 칸을 눌러 직접 넣고 뺄 수도 있어요.'));
 
   if(!d.students.length){ root.appendChild(h('div.empty', h('b', '명렬표가 먼저 필요해요'), h('a', { href:'#class' }, '우리 반 명렬표 올리기 →'))); return; }
   const R = E.assign(group, term);
@@ -339,7 +338,7 @@ V.assign = function(root, params){
       h('p', '이 달의 활동은 지금 모두 "참석"으로 계산돼 있어요. ', h('a', { href:'#attendance' }, '출결 올리기 →')))));
   }
   if(!R.acts.length){
-    root.appendChild(h('div.empty', h('b', '이 학기에 예시문이 있는 활동이 없어요'), h('a', { href:'#activities', onclick: e => { e.preventDefault(); SGB.go('activities', { term }); } }, '활동 예시문 넣기 →')));
+    root.appendChild(h('div.empty', h('b', '이 학기에 예시문이 있는 활동이 없어요'), h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); SGB.go('write-' + group, { t:'acts', term }); } }, '① 예시문 넣기 →')));
     return;
   }
 
@@ -383,7 +382,7 @@ V.assign = function(root, params){
     h('label', { style:{ fontSize:'13.5px', display:'flex', gap:'6px', alignItems:'center' } },
       h('input', { type:'checkbox', checked: d.settings.ownFirst !== false, onchange: e => { d.settings.ownFirst = e.target.checked; S.save(); V.rerender(); } }), '개별 문장(임원·개인 특기사항)을 앞에')));
   root.appendChild(h('p', { style:{ margin:'0 0 12px', color:'var(--steel)', fontSize:'14px' } },
-    '개별 문장은 [', h('a', { href: '#write-' + group }, group === 'career' ? '진로활동' : '자율·자치활동'), '] 작성 화면에서 학생별로 저장한 내용이 자동으로 붙어요.'));
+    '개별 문장은 [', h('a', { href: '#write-' + group, onclick: e => { e.preventDefault(); SGB.go('write-' + group, { t:'write' }); } }, '③ 학생별 개인 문장'), '] 탭에서 학생별로 저장한 내용이 자동으로 붙어요.'));
   root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl', h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '문장'), h('th', '분량'), h('th', ''))),
     h('tbody', R.rows.map(r => h('tr',
       h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),

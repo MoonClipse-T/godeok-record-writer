@@ -1,0 +1,645 @@
+/* 문장 은행 — 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 다르게 골라 넣기
+   학교에서 쓰던 엑셀 입력 양식(성취기준 시트의 A~P 표현 + 반별 시트의 글자 고르기 + 앞·뒤 개인기록)과 같은 방식 */
+(function(){
+'use strict';
+const { S, h, add, clear, toast, modal, confirmBox, copyText, download, neisBytes, uid, pickFile } = SGB;
+const E = SGB_ENGINE, AI = SGB_AI, IO = SGB_IO;
+const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
+
+const LETTERS = 'ABCDEFGHIJKLMNOP'.split('');
+const MAXV = 16;
+const AREAS_OK = ['seteuk', 'club', 'haengteuk'];
+const letter = i => LETTERS[i] || String(i + 1);
+
+const sets = () => S.d.bank.sets;
+const findSet = id => sets().find(s => s.id === id) || null;
+const areaName = a => (window.AREAS[a] || {}).name || a;
+const setLabel = st => st.name || `${areaName(st.area)}${st.subj ? ' · ' + st.subj : ''}`;
+const filled = it => it.vars.filter(v => String(v.text || '').trim());
+const limitOf = st => window.LIMITS[st.area].chars;
+let saveT;
+const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(() => S.save(), 300); };
+
+/* ── 문장 조립: 앞쪽 개인 → (활동 표현 → 추가기록) × n → 뒤쪽 개인 */
+function parts(st, stu){
+  const out = [];
+  const push = (t, own) => { t = String(t || '').trim(); if(t) out.push({ t, own }); };
+  push(stu.pre, true);
+  for(const it of st.items){
+    const p = (stu.picks || {})[it.id] || {};
+    const v = it.vars.find(x => x.id === p.v);
+    if(v) push(v.text, false);
+    push(p.add, true);
+  }
+  push(stu.post, true);
+  return out;
+}
+const compose = (st, stu) => parts(st, stu).map(x => x.t).join(' ').replace(/\s+/g, ' ').trim();
+
+/* ── 두 문장이 얼마나 비슷한가 (글자 두 개씩 겹치는 비율) */
+function sim(a, b){
+  a = String(a || '').replace(/[^가-힣A-Za-z0-9]/g, ''); b = String(b || '').replace(/[^가-힣A-Za-z0-9]/g, '');
+  if(!a || !b) return 0; if(a === b) return 1;
+  const grams = s => { const m = new Map(); for(let i = 0; i < s.length - 1; i++){ const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+  const A = grams(a), B = grams(b); let hit = 0, n = 0;
+  for(const [g, c] of A){ hit += Math.min(c, B.get(g) || 0); n += c; }
+  for(const c of B.values()) n += c;
+  return n ? 2 * hit / n : 0;
+}
+const SIM_WARN = 0.72;
+
+/* ── 명렬표와 이어진 학생인지 (작성 화면으로 보낼 수 있는지) */
+function rosterOf(stu){
+  const d = S.d;
+  if(stu.cls && +stu.cls !== +d.settings.cls) return null;
+  return d.students.find(r => r.num === +stu.num && (!stu.name || r.name === stu.name)) || null;
+}
+function draftKey(st, num){ return st.area === 'seteuk' ? `${num}|${st.subj}` : String(num); }
+
+/* ── 골고루 배정: 표현을 고르게 쓰고, 같은 조합이 생기지 않게 */
+function autoAssign(st, grp, onlyEmpty){
+  const items = st.items.filter(it => filled(it).length);
+  const rand = SGB.rng((Date.now() & 0xffffff) + 7);
+  const studs = grp.students;
+  items.forEach((it, j) => {
+    const vs = filled(it), n = vs.length;
+    const used = new Map(vs.map(v => [v.id, 0]));
+    if(onlyEmpty) studs.forEach(s => { const p = (s.picks || {})[it.id]; if(p && used.has(p.v)) used.set(p.v, used.get(p.v) + 1); });
+    const off = Math.floor(rand() * n);
+    studs.forEach((s, i) => {
+      s.picks = s.picks || {};
+      const p = s.picks[it.id] = s.picks[it.id] || { v:'', add:'' };
+      if(onlyEmpty && p.v && used.has(p.v)) return;
+      const pref = (i + off + j * Math.floor(i / n)) % n;
+      let best = vs[pref], score = Infinity;
+      for(let k = 0; k < n; k++){ const v = vs[(pref + k) % n]; const sc = used.get(v.id) * 100 + k; if(sc < score){ score = sc; best = v; } }
+      p.v = best.id; used.set(best.id, used.get(best.id) + 1);
+    });
+  });
+  // 완전히 같은 조합 풀기
+  const keyOf = (s, over) => items.map((it, j) => over && over[0] === j ? over[1] : ((s.picks || {})[it.id] || {}).v || '').join('|');
+  for(let round = 0; round < 4; round++){
+    const seen = new Set(); let changed = false;
+    for(const s of studs){
+      let key = keyOf(s);
+      if(key.replace(/\|/g, '') && seen.has(key)){
+        outer: for(let j = items.length - 1; j >= 0; j--){
+          const vs = filled(items[j]); if(vs.length < 2) continue;
+          const cur = vs.findIndex(v => v.id === ((s.picks || {})[items[j].id] || {}).v);
+          for(let k = 1; k < vs.length; k++){
+            const cand = vs[(cur + k + vs.length) % vs.length].id;
+            const k2 = keyOf(s, [j, cand]);
+            if(!seen.has(k2)){ s.picks[items[j].id].v = cand; key = k2; changed = true; break outer; }
+          }
+        }
+      }
+      seen.add(key);
+    }
+    if(!changed) break;
+  }
+}
+
+/* ── 같은 문장이 되는 학생 묶기 */
+function dupMap(st, grp){
+  const by = new Map();
+  for(const s of grp.students){ const t = compose(st, s); if(!t) continue; if(!by.has(t)) by.set(t, []); by.get(t).push(s); }
+  const res = new Map();
+  for(const list of by.values()) if(list.length > 1) for(const s of list) res.set(s.id, list.filter(x => x !== s));
+  return res;
+}
+const who = s => `${s.cls ? s.cls + '반 ' : ''}${s.num}번`;
+
+/* ── 명단 붙여넣기: "반 번호 이름" 또는 "번호 이름" */
+function parseList(text){
+  const out = [];
+  for(const line of String(text || '').split(/\r?\n/)){
+    const t = line.trim().split(/\t|,|\s+/).filter(Boolean);
+    if(t.length >= 3 && /^\d+$/.test(t[0]) && /^\d+$/.test(t[1])) out.push({ cls: +t[0], num: +t[1], name: t.slice(2).join('') });
+    else if(t.length >= 2 && /^\d+$/.test(t[0])) out.push({ cls: '', num: +t[0], name: t.slice(1).join('') });
+  }
+  return out.filter(s => s.num > 0 && s.name);
+}
+function newStudent(s){ return { id: uid('bs'), cls: s.cls || '', num: +s.num, name: s.name || '', pre:'', post:'', picks:{} }; }
+function rosterGroup(){
+  const d = S.d;
+  return { id: uid('bg'), name: `${d.settings.grade}학년 ${d.settings.cls}반`, students: d.students.slice().sort((a, b) => a.num - b.num).map(s => newStudent({ cls: d.settings.cls, num: s.num, name: s.name })) };
+}
+function newItem(title){ return { id: uid('bi'), title: title || '', facts:'', vars: [{ id: uid('bv'), text:'' }, { id: uid('bv'), text:'' }] }; }
+
+/* ── 엑셀 입력 양식 읽기 */
+async function readForm(file){
+  const sheets = await IO.readXlsx(file);
+  let items = [];
+  for(const sh of sheets){
+    const R = sh.rows, found = [];
+    for(let r = 0; r < R.length; r++) for(let c = 0; c < (R[r] || []).length; c++){
+      if(R[r][c] !== 'A' || (R[r + 1] || [])[c] !== 'B' || (R[r + 2] || [])[c] !== 'C') continue;
+      const texts = [];
+      for(let k = 0; k < MAXV; k++){ const row = R[r + k] || []; if(row[c] !== letter(k)) break; texts.push(String(row[c + 1] || '').trim()); }
+      let last = texts.length - 1; while(last >= 0 && !texts[last]) last--;
+      let title = String((R[r - 1] || [])[c + 1] || '').trim();
+      const label = String((R[r - 2] || [])[c + 1] || '').trim();
+      if(!title || title === '제목입력') title = label || '';
+      const generic = !title || /^\d+차$/.test(title);
+      found.push({ c, generic: generic && last < 0, it: { id: uid('bi'), title, facts:'', vars: texts.slice(0, Math.max(last + 1, 1)).map(t => ({ id: uid('bv'), text: t })) } });
+    }
+    if(found.length){ found.sort((a, b) => a.c - b.c); items = found.map(x => x.it); items.forEach((it, k) => it._empty = found[k].generic); break; }
+  }
+  // 반별 학생 시트: 머리줄에 반·번호·이름
+  const groups = [];
+  for(const sh of sheets){
+    const R = sh.rows;
+    const hr = R.findIndex(row => (row || []).includes('번호') && (row || []).includes('이름'));
+    if(hr < 0) continue;
+    const H = R[hr], H2 = R[hr + 1] || [];
+    const ci = H.indexOf('반'), ni = H.indexOf('번호'), mi = H.indexOf('이름');
+    const pre = H.findIndex(x => /앞쪽/.test(x || '')), post = H.findIndex(x => /뒤쪽/.test(x || ''));
+    const from = pre >= 0 ? pre + 1 : mi + 1, to = post >= 0 ? post : H2.length;
+    const cols = [];
+    for(let c = from; c < to; c++){
+      const t = String(H2[c] || H[c] || '').trim();
+      if(!t || t === '추가기록') continue;
+      cols.push({ c, add: String(H2[c + 1] || '').trim() === '추가기록' ? c + 1 : -1 });
+    }
+    const studs = [];
+    for(let r = hr + 2; r < R.length; r++){
+      const row = R[r] || [];
+      const name = String(row[mi] || '').trim(), num = +row[ni];
+      if(!name || !num || /^홍길동\d*$/.test(name)) continue;
+      const s = newStudent({ cls: ci >= 0 ? +row[ci] || '' : '', num, name });
+      if(pre >= 0) s.pre = String(row[pre] || '').trim();
+      if(post >= 0) s.post = String(row[post] || '').trim();
+      cols.forEach((col, k) => {
+        const it = items[k]; if(!it) return;
+        const L = String(row[col.c] || '').trim().toUpperCase();
+        const v = it.vars[LETTERS.indexOf(L)];
+        const addT = col.add >= 0 ? String(row[col.add] || '').trim() : '';
+        if(v || addT) s.picks[it.id] = { v: v ? v.id : '', add: addT };
+      });
+      studs.push(s);
+    }
+    if(studs.length) groups.push({ id: uid('bg'), name: sh.name, students: studs });
+  }
+  // 열 위치를 맞춘 뒤에야 빈 칸(제목도 표현도 고른 학생도 없는 n차)을 뺌
+  const used = id => groups.some(g => g.students.some(s => s.picks[id]));
+  items = items.filter(it => !(it._empty && !used(it.id)));
+  items.forEach(it => delete it._empty);
+  return { items, groups };
+}
+
+/* ── 묶음 만들기·고치기 */
+function editSet(st, preset){
+  const d = S.d, isNew = !st;
+  const name = h('input', { type:'text', value: st ? st.name : (preset && preset.name) || '', placeholder:'예: 1학기 과학 세특 (첨단 바이오 1기)' });
+  let area = st ? st.area : 'seteuk';
+  let subj = st ? st.subj : (d.settings.lastSubject || '과학');
+  const subjRow = h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '과목')),
+    h('div.chips', Object.keys(window.SUBJECTS).map(k => { const c = h('span.chip' + (k === subj ? '.on' : ''), k); c.onclick = () => { subj = k; Array.from(c.parentNode.children).forEach(x => x.classList.toggle('on', x === c)); }; return c; })));
+  const areaSeg = h('div.seg', AREAS_OK.map(a => h('button' + (a === area ? '.on' : ''), { onclick: e => { area = a; Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); subjRow.style.display = a === 'seteuk' ? '' : 'none'; } }, areaName(a))));
+  subjRow.style.display = area === 'seteuk' ? '' : 'none';
+  const useRoster = h('input', { type:'checkbox', checked: !!d.students.length });
+  const summary = preset ? h('div.callout.info', h('div', h('p', h('b', `활동 ${preset.items.length}개 · 표현 ${preset.items.reduce((n, it) => n + filled(it).length, 0)}개`),
+    preset.groups.length ? ` · 학생 묶음 ${preset.groups.length}개 (${preset.groups.reduce((n, g) => n + g.students.length, 0)}명)` : ' · 학생 명단은 없어요'))) : null;
+  modal(isNew ? (preset ? '엑셀 양식에서 만들기' : '새 문장 묶음') : '묶음 이름·영역 바꾸기', h('div',
+    summary,
+    h('label.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '묶음 이름'), h('span.ask', '한 수업·한 학기·한 동아리처럼 같은 활동을 한 학생들 단위')), name),
+    h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '영역')), areaSeg),
+    subjRow,
+    isNew && !(preset && preset.groups.length) && d.students.length ? h('label', { style:{ display:'flex', gap:'8px', alignItems:'center', fontSize:'14px' } }, useRoster, `우리 반 명렬표 학생 ${d.students.length}명을 바로 넣기`) : null),
+  [{ label:'취소' }, { label: isNew ? '만들기' : '저장', primary: true, run: () => {
+    const nm = name.value.trim();
+    if(isNew){
+      const ns = { id: uid('bset'), name: nm, area, subj: area === 'seteuk' ? subj : '', items: preset ? preset.items : [newItem()], groups: preset ? preset.groups : [] };
+      if(!ns.items.length) ns.items = [newItem()];
+      if(!ns.groups.length && useRoster.checked && d.students.length) ns.groups.push(rosterGroup());
+      sets().push(ns); S.save();
+      SGB.go('bank', { set: ns.id, t: preset && preset.groups.length ? 'students' : 'items' });
+    }else{
+      st.name = nm; st.area = area; st.subj = area === 'seteuk' ? subj : ''; S.save(); V.rerender(true);
+    }
+  } }]);
+}
+async function importFlow(){
+  const f = await pickFile('.xlsx'); if(!f.length) return;
+  try{
+    const r = await readForm(f[0]);
+    if(!r.items.length) throw new Error('A, B, C… 로 표현이 나열된 칸을 찾지 못했어요. 입력 양식의 [성취기준] 시트처럼 글자 옆 칸에 표현이 있어야 해요.');
+    editSet(null, { name: f[0].name.replace(/\.xlsx$/i, ''), items: r.items, groups: r.groups });
+  }catch(e){ modal('엑셀을 읽지 못했어요', h('p', e.message || String(e))); }
+}
+
+/* ════════ 화면 ════════ */
+V.bank = function(root, params){
+  const d = S.d;
+  root.appendChild(V.pageHead('AI와 함께 쓰기', '문장 은행',
+    '같은 활동을 한 학생이 여럿이면, 활동마다 표현을 여러 개(A~P) 만들어 두고 학생마다 다른 표현을 골라 넣어요. 앞·뒤에 그 학생만의 관찰 내용을 붙이면 학생마다 다른 기록이 돼요.'));
+  const all = sets();
+  const st = findSet(params.set) || all[0] || null;
+  if(!st){ root.appendChild(intro()); return; }
+  const tab = ['items', 'students', 'result'].includes(params.t) ? params.t : 'items';
+  const grp = st.groups.find(g => g.id === params.g) || st.groups[0] || null;
+  const nav = p => SGB.go('bank', Object.assign({ set: st.id, t: tab, g: grp ? grp.id : '' }, p));
+  const LIM = limitOf(st);
+
+  /* 묶음 고르기 */
+  root.appendChild(h('div.bank-bar',
+    h('div.bank-pick', h('span.bank-cap', '문장 묶음'),
+      h('select', { onchange: e => SGB.go('bank', { set: e.target.value, t: tab }) }, all.map(s => h('option', { value: s.id, selected: s === st || undefined }, setLabel(s))))),
+    h('span.tag.' + window.AREAS[st.area].tint, areaName(st.area) + (st.subj ? ' · ' + st.subj : '')),
+    h('span.spacer'),
+    h('button.btn.sm', { onclick: () => editSet(st) }, '이름·영역'),
+    h('button.btn.sm', { onclick: () => editSet(null) }, '+ 새 묶음'),
+    h('button.btn.sm', { onclick: importFlow }, '엑셀 양식 불러오기'),
+    h('button.btn.ghost.sm', { onclick: async () => {
+      if(!(await confirmBox('묶음 지우기', `"${setLabel(st)}"의 활동 ${st.items.length}개와 학생별 선택을 모두 지울까요? 작성 화면으로 이미 보낸 글은 그대로 남아요.`, '지우기'))) return;
+      S.d.bank.sets = sets().filter(s => s !== st); S.save(); SGB.go('bank', {});
+    } }, '묶음 지우기')));
+
+  /* 단계 탭 */
+  const nVar = st.items.reduce((n, it) => n + filled(it).length, 0);
+  const nStu = st.groups.reduce((n, g) => n + g.students.length, 0);
+  root.appendChild(h('div.tabs.step-tabs', [
+    ['items', '1', '활동과 표현', `활동 ${st.items.length} · 표현 ${nVar}`],
+    ['students', '2', '학생별로 고르기', `${nStu}명`],
+    ['result', '3', '완성 문장 확인', '']
+  ].map(([k, n, l, c]) => h('button' + (k === tab ? '.on' : ''), { onclick: () => nav({ t: k }) }, h('span.step-n', n), l, c ? h('span.tab-n', c) : null))));
+
+  if(tab === 'items') itemsTab();
+  else if(tab === 'students') studentsTab();
+  else resultTab();
+
+  /* ── 1. 활동과 표현 */
+  function itemsTab(){
+    root.appendChild(h('div.bank-tip',
+      h('b', '표현은 "같은 사실, 다른 말"로'),
+      h('p', '한 활동의 표현은 그 활동을 한 학생 누구에게 넣어도 사실인 문장이어야 해요. 서술 순서, 강조점(이해·과정·태도·협력), 동사를 바꿔 쓰면 서로 달라 보여요. 너무 비슷한 표현은 자동으로 표시돼요.')));
+    st.items.forEach((it, j) => root.appendChild(itemCard(it, j)));
+    root.appendChild(h('div.row', { style:{ marginTop:'16px' } },
+      h('button.btn', { onclick: () => { st.items.push(newItem()); S.save(); V.rerender(true); } }, '+ 활동 추가'),
+      h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '수업 활동, 실험, 수업 태도처럼 문장 한 덩어리가 되는 단위로 나눠요.'),
+      h('span.spacer'),
+      st.groups.length ? h('button.btn.primary', { onclick: () => nav({ t:'students' }) }, '다음: 학생별로 고르기 →') : null));
+  }
+  function itemCard(it, j){
+    const list = h('ol.var-list');
+    const cnt = h('span.tag.gray');
+    const rows = [];
+    function marks(){
+      cnt.textContent = `표현 ${filled(it).length}`;
+      rows.forEach(({ v, flag, n }) => {
+        const t = String(v.text || '').trim();
+        n.textContent = t ? `${t.length}자` : '';
+        clear(flag);
+        if(!t) return;
+        let best = 0, who = -1;
+        it.vars.forEach((o, k) => { if(o === v || !String(o.text || '').trim()) return; const s = sim(t, o.text); if(s > best){ best = s; who = k; } });
+        if(best >= SIM_WARN) flag.appendChild(h('span.tag.check', { title:'두 표현이 거의 같아요. 학생 기록이 비슷해 보일 수 있어요.' }, `${letter(who)}와 ${Math.round(best * 100)}% 비슷`));
+        const ls = E.lint(t, st.area).filter(x => x.level === 'stop');
+        if(ls.length) flag.appendChild(h('span.tag.stop', { title: ls.map(x => x.why).join('\n') }, `입력 불가 · ${ls[0].hit}`));
+      });
+    }
+    function draw(){
+      clear(list); rows.length = 0;
+      it.vars.forEach((v, k) => {
+        const ta = h('textarea.var-ta', { rows: 1, placeholder: k === 0 ? '기준이 되는 표현. 예) 광합성 실험에서 빛의 세기를 바꿔 가며 기포 수를 세고 결과를 표로 정리함.' : '같은 활동을 다른 말로' });
+        ta.value = v.text || '';
+        const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+        const flag = h('span.var-flags'), n = h('span.var-n');
+        ta.addEventListener('input', () => { v.text = ta.value.replace(/\n+/g, ' '); grow(); saveSoon(); marks(); });
+        rows.push({ v, flag, n });
+        list.appendChild(h('li.var-row',
+          h('span.var-l', letter(k)),
+          h('div.var-body', ta, h('div.var-meta', n, flag)),
+          h('button.btn.ghost.sm.var-x', { title:`${letter(k)} 표현 지우기 (뒤 글자가 하나씩 당겨져요)`, onclick: () => {
+            if(it.vars.length <= 1){ v.text = ''; ta.value = ''; S.save(); marks(); return; }
+            it.vars.splice(k, 1); S.save(); draw(); } }, '✕')));
+        setTimeout(grow, 0);
+      });
+      marks();
+    }
+    const title = h('input.item-title', { type:'text', value: it.title || '', placeholder:'활동 이름 (예: 광합성 실험)' });
+    title.addEventListener('input', () => { it.title = title.value; saveSoon(); });
+    const move = dir => { const k = j + dir; if(k < 0 || k >= st.items.length) return; [st.items[j], st.items[k]] = [st.items[k], st.items[j]]; S.save(); V.rerender(true); };
+    draw();
+    return h('section.item-card',
+      h('div.item-head',
+        h('span.item-no', String(j + 1)), title, cnt,
+        h('button.btn.ghost.sm', { title:'위로', disabled: j === 0 || undefined, onclick: () => move(-1) }, '↑'),
+        h('button.btn.ghost.sm', { title:'아래로', disabled: j === st.items.length - 1 || undefined, onclick: () => move(1) }, '↓'),
+        h('button.btn.ghost.sm', { title:'이 활동 지우기', onclick: async () => {
+          if(filled(it).length && !(await confirmBox('활동 지우기', `"${it.title || (j + 1) + '번 활동'}"과 표현 ${filled(it).length}개를 지울까요? 학생별로 고른 것도 함께 빠져요.`, '지우기'))) return;
+          st.items.splice(j, 1); if(!st.items.length) st.items.push(newItem()); S.save(); V.rerender(true);
+        } }, '✕')),
+      list,
+      h('div.item-foot',
+        h('button.btn.sm', { disabled: it.vars.length >= MAXV || undefined, onclick: () => { it.vars.push({ id: uid('bv'), text:'' }); S.save(); draw(); const t = list.querySelectorAll('.var-ta'); t[t.length - 1].focus(); } }, '+ 표현 추가'),
+        h('button.btn.sm', { onclick: () => pasteMany(it, draw) }, '여러 줄 붙여넣기'),
+        h('span.spacer'),
+        h('button.btn.dark.sm', { onclick: () => aiVariants(it, draw) }, 'AI로 다른 표현 만들기')));
+  }
+  function pasteMany(it, draw){
+    const ta = h('textarea', { rows: 8, placeholder:'한 줄에 표현 하나씩 붙여넣어 주세요. 엑셀 열을 그대로 복사해도 돼요.' });
+    modal('여러 표현 한꺼번에 넣기', h('div', h('p', { style:{ marginTop:0, color:'var(--slate)', fontSize:'14px' } }, `빈 칸부터 채우고, 남으면 뒤에 붙여요. 한 활동에 ${MAXV}개(A~P)까지 넣을 수 있어요.`), ta),
+      [{ label:'취소' }, { label:'넣기', primary: true, run: () => { const n = addVars(it, ta.value.split(/\r?\n/).map(x => x.trim()).filter(x => x.length > 3)); S.save(); draw(); toast(`${n}개 넣었어요`); } }]);
+  }
+  function addVars(it, texts){
+    let n = 0;
+    for(const t of texts){
+      const empty = it.vars.find(v => !String(v.text || '').trim());
+      if(empty){ empty.text = t; n++; }
+      else if(it.vars.length < MAXV){ it.vars.push({ id: uid('bv'), text: t }); n++; }
+    }
+    return n;
+  }
+  function aiVariants(it, draw){
+    const have = filled(it).map(v => v.text.trim());
+    const room = MAXV - have.length;
+    if(room <= 0) return toast(`표현이 이미 ${MAXV}개예요`);
+    const facts = h('textarea', { rows: 3, placeholder:'예) 잎의 기공을 현미경으로 관찰하고 증산 작용과 연결해 설명함. 모둠별로 관찰 기록지를 완성함.' });
+    facts.value = it.facts || '';
+    let count = Math.min(5, room), style = 'same', target = 60;
+    const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
+    const out = h('div.ai-var-out');
+    const go = h('button.btn.primary', '만들기');
+    const put = h('button.btn.dark', { style:{ display:'none' } }, '고른 표현 넣기');
+    let made = [];
+    go.onclick = async () => {
+      if(!have.length && !facts.value.trim() && !String(it.title || '').trim()) return toast('활동 설명이나 기준 표현을 먼저 적어 주세요');
+      it.facts = facts.value.trim(); S.save();
+      go.disabled = true; clear(go).append(h('span.spin'), ' 쓰는 중…');
+      try{
+        const p = AI.variantPrompt({ area: st.area, subj: st.subj, title: it.title, facts: it.facts, base: have.slice(0, 2), have, count, targetChars: target, style });
+        const txt = await AI.run(p);
+        made = AI.splitLines(txt).slice(0, room);
+        if(!made.length) throw new Error('표현을 읽지 못했어요. 다시 시도해 주세요.');
+        clear(out);
+        made.forEach((t, k) => {
+          const near = Math.max(0, ...have.map(x => sim(t, x)), ...made.filter((_, q) => q !== k).map(x => sim(t, x)));
+          const ls = E.lint(t, st.area).filter(x => x.level === 'stop');
+          out.appendChild(h('label.ai-var', h('input', { type:'checkbox', checked: !ls.length && near < SIM_WARN, 'data-k': k }),
+            h('span', t), h('span.ai-var-meta', `${t.length}자`, near >= SIM_WARN ? h('span.tag.check', '비슷한 표현 있음') : null, ls.length ? h('span.tag.stop', { title: ls.map(x => x.why).join('\n') }, '입력 불가') : null)));
+        });
+        put.style.display = '';
+      }catch(e){ if(!e.cancel && e.name !== 'AbortError') toast(e.message || 'AI 작성에 실패했어요'); }
+      finally{ go.disabled = false; clear(go).append(made.length ? '다시 만들기' : '만들기'); }
+    };
+    const m = modal('AI로 다른 표현 만들기', h('div.ai-var-box',
+      h('p.ai-var-lead', `「${it.title || '이 활동'}」을 서로 다른 표현으로 써요. 입력한 사실만 쓰고, 이미 있는 표현 ${have.length}개와 겹치지 않게 해요. 학생 이름은 보내지 않아요.`),
+      h('label.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '활동 설명'), h('span.ask', have.length ? '비워 두면 기준 표현만 보고 써요' : '어떤 활동이었는지 한두 줄')), facts),
+      h('div.ai-var-opts',
+        h('div', h('span.bank-cap', '개수'), seg([3, 5, 8].filter(n => n <= room).concat(room < 3 ? [room] : []).map(n => [n, n + '개']), count, v => count = v)),
+        h('div', h('span.bank-cap', '분량'), seg([[40, '짧게'], [60, '보통'], [90, '길게']], target, v => target = v)),
+        h('div', h('span.bank-cap', '갈래'), seg([['same', '표현만 다르게'], ['level', '수준별 (잘함→노력)']], style, v => style = v))),
+      h('div.row', { style:{ marginTop:'14px' } }, go),
+      out),
+      [{ label:'닫기' }]);
+    put.onclick = () => {
+      const pick = Array.from(out.querySelectorAll('input[type=checkbox]')).filter(x => x.checked).map(x => made[+x.dataset.k]);
+      if(!pick.length) return toast('넣을 표현을 골라 주세요');
+      const n = addVars(it, pick); S.save(); draw(); toast(`${n}개 넣었어요`); m.close();
+    };
+    m.box.querySelector('.modal-foot').prepend(put);
+  }
+
+  /* ── 2. 학생별로 고르기 */
+  function groupBar(){
+    return h('div.row.group-bar',
+      st.groups.length > 1 || grp ? h('div.seg', st.groups.map(g => h('button' + (g === grp ? '.on' : ''), { onclick: () => nav({ g: g.id }) }, `${g.name} · ${g.students.length}명`))) : null,
+      h('span.spacer'),
+      h('button.btn.sm', { onclick: () => addGroup() }, '+ 학생 묶음'),
+      grp ? h('button.btn.sm', { onclick: () => addStudents(grp) }, '학생 더 넣기') : null,
+      grp ? h('button.btn.ghost.sm', { onclick: () => groupMenu(grp) }, '묶음 이름·지우기') : null);
+  }
+  function addGroup(){
+    const ta = h('textarea', { rows: 7, placeholder:'반 번호 이름 (또는 번호 이름) 을 한 줄에 한 명씩\n예)\n9\t4\t김○○\n9\t9\t이○○' });
+    const nm = h('input', { type:'text', placeholder:'예: 9반 · 첨단 바이오 1기' });
+    const d = S.d;
+    modal('학생 묶음 추가', h('div',
+      d.students.length ? h('div.callout', h('div', h('p', h('b', '우리 반 명렬표에서 가져오기 '), `${d.settings.grade}학년 ${d.settings.cls}반 ${d.students.length}명. 이렇게 넣으면 완성 문장을 작성 화면으로 바로 보낼 수 있어요.`))) : null,
+      h('label.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', '묶음 이름')), nm),
+      h('label.f', h('div.lab', h('b', '명단 붙여넣기'), h('span.ask', '엑셀에서 반·번호·이름 열을 복사해 붙여넣어도 돼요')), ta)),
+      [d.students.length ? { label:'명렬표에서 가져오기', run: () => { const g = rosterGroup(); st.groups.push(g); S.save(); nav({ t:'students', g: g.id }); } } : null,
+       { spacer: true }, { label:'취소' },
+       { label:'붙여넣은 명단으로 만들기', primary: true, run: () => {
+         const list = parseList(ta.value); if(!list.length){ toast('번호와 이름을 찾지 못했어요'); return false; }
+         const g = { id: uid('bg'), name: nm.value.trim() || `묶음 ${st.groups.length + 1}`, students: list.map(newStudent) };
+         st.groups.push(g); S.save(); nav({ t:'students', g: g.id }); } }].filter(Boolean));
+  }
+  function addStudents(g){
+    const ta = h('textarea', { rows: 6, placeholder:'반 번호 이름 (또는 번호 이름)' });
+    modal(`${g.name}에 학생 더 넣기`, ta, [{ label:'취소' }, { label:'넣기', primary: true, run: () => {
+      const list = parseList(ta.value).filter(s => !g.students.some(x => x.num === s.num && String(x.cls) === String(s.cls)));
+      if(!list.length){ toast('새로 넣을 학생이 없어요'); return false; }
+      g.students.push(...list.map(newStudent)); S.save(); V.rerender(true); toast(`${list.length}명 넣었어요`); } }]);
+  }
+  function groupMenu(g){
+    const nm = h('input', { type:'text', value: g.name });
+    modal('학생 묶음', h('label.f', h('div.lab', h('b', '묶음 이름')), nm), [
+      { label:'묶음 지우기', danger: true, run: async () => {
+        if(!(await confirmBox('묶음 지우기', `"${g.name}" 학생 ${g.students.length}명과 고른 표현을 지울까요?`, '지우기'))) return false;
+        st.groups = st.groups.filter(x => x !== g); S.save(); nav({ g: '' }); } },
+      { spacer: true }, { label:'취소' },
+      { label:'저장', primary: true, run: () => { g.name = nm.value.trim() || g.name; S.save(); V.rerender(true); } }]);
+  }
+  function studentsTab(){
+    root.appendChild(groupBar());
+    if(!grp){
+      root.appendChild(h('div.empty', h('b', '표현을 골라 줄 학생이 없어요'),
+        h('p', '우리 반 명렬표에서 가져오거나, 수업 듣는 학생 명단을 붙여넣어 주세요.'),
+        h('button.btn.primary', { onclick: addGroup }, '+ 학생 묶음 추가')));
+      return;
+    }
+    const items = st.items.filter(it => filled(it).length);
+    if(!items.length){ root.appendChild(h('div.empty', h('b', '먼저 활동마다 표현을 적어 주세요'), h('button.btn.primary', { onclick: () => nav({ t:'items' }) }, '1단계: 활동과 표현'))); return; }
+
+    root.appendChild(h('div.bank-tools',
+      h('button.btn.primary.sm', { onclick: () => { autoAssign(st, grp, true); S.save(); V.rerender(true); toast('빈 칸을 골고루 채웠어요'); } }, '빈 칸 골고루 채우기'),
+      h('button.btn.sm', { onclick: async () => { if(!(await confirmBox('모두 다시 섞기', '이미 고른 표현까지 모두 새로 골라요. 추가기록과 앞·뒤 개인 문장은 그대로 남아요.', '다시 섞기'))) return; autoAssign(st, grp, false); S.save(); V.rerender(true); } }, '모두 다시 섞기'),
+      h('button.btn.ghost.sm', { onclick: async () => { if(!(await confirmBox('고른 표현 비우기', '이 묶음 학생들의 표현 선택(A~P)을 모두 비울까요? 개인 문장과 추가기록은 남아요.', '비우기'))) return; grp.students.forEach(s => Object.values(s.picks || {}).forEach(p => p.v = '')); S.save(); V.rerender(true); } }, '고른 것 비우기'),
+      h('span.spacer'),
+      h('span.bank-legend', h('i.lg-dup'), '같은 문장이 되는 학생', h('i.lg-over'), '글자 수 초과')));
+
+    // 표현 한눈에 보기
+    root.appendChild(h('details.var-ref', { open: true }, h('summary', '표현 한눈에 보기', h('span', ' · 칸에서 글자를 고르면 그 표현이 들어가요')),
+      h('div.var-ref-grid', items.map(it => h('div.var-ref-item',
+        h('b', `${st.items.indexOf(it) + 1}. ${it.title || '제목 없음'}`),
+        h('ol', it.vars.map((v, k) => String(v.text || '').trim() ? h('li', h('span.var-l.sm', letter(k)), h('span', v.text)) : null)))))));
+
+    const dups = dupMap(st, grp);
+    const hasCls = grp.students.some(s => s.cls);
+    const rowsUpd = new Map();
+    const tbody = h('tbody');
+    const refreshAll = () => { const dm = dupMap(st, grp); for(const [id, fn] of rowsUpd) fn(dm); };
+    for(const s of grp.students){
+      const len = h('td.len'), stat = h('td.stat');
+      const tr = h('tr',
+        hasCls ? h('td.num', s.cls || '') : null, h('td.num', s.num), h('td.nm', s.name),
+        items.map(it => {
+          const p = (s.picks || {})[it.id] || {};
+          const sel = h('select.pick', { 'aria-label': `${s.num}번 ${it.title || ''} 표현` },
+            h('option', { value:'' }, '—'),
+            it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null));
+          const tip = () => { const v = it.vars.find(x => x.id === sel.value); sel.title = v ? v.text : '고르지 않음'; sel.classList.toggle('empty', !sel.value); };
+          tip();
+          sel.addEventListener('change', () => { s.picks = s.picks || {}; (s.picks[it.id] = s.picks[it.id] || { v:'', add:'' }).v = sel.value; tip(); S.save(); refreshAll(); });
+          const extra = p.add && p.add.trim();
+          return h('td.c', sel, extra ? h('span.add-dot', { title:'추가기록: ' + p.add }, '+') : null);
+        }),
+        h('td', h('button.btn.sm.own-btn', { onclick: () => personal(s, items, () => { refreshAll(); }) }, ownCount(s) ? `개인 문장 ${ownCount(s)}` : '+ 개인 문장')),
+        len, stat);
+      const upd = dm => {
+        const t = compose(st, s), b = neisBytes(t), over = b > LIM * 3;
+        len.textContent = t ? `${Math.ceil(b / 3)}자` : '';
+        len.classList.toggle('over', over);
+        clear(stat);
+        const same = dm.get(s.id);
+        if(same) stat.appendChild(h('span.tag.stop', { title: '완성 문장이 똑같아요. 표현을 하나 바꾸거나 개인 문장을 넣어 주세요.' }, same.map(who).join(', ') + '과 같음'));
+        tr.classList.toggle('dup', !!same); tr.classList.toggle('over', over);
+      };
+      rowsUpd.set(s.id, upd); upd(dups);
+      tbody.appendChild(tr);
+    }
+    root.appendChild(h('div.tbl-wrap.bank-wrap', h('table.tbl.bank-grid',
+      h('thead', h('tr', hasCls ? h('th', '반') : null, h('th', '번호'), h('th', '이름'),
+        items.map(it => h('th.c', { title: it.title || '' }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'))),
+        h('th', '개인 문장'), h('th', '분량'), h('th', ''))),
+      tbody)));
+    root.appendChild(h('div.row', { style:{ marginTop:'16px' } }, h('span.spacer'), h('button.btn.primary', { onclick: () => nav({ t:'result' }) }, '다음: 완성 문장 확인 →')));
+  }
+  function ownCount(s){ return [s.pre, s.post].concat(Object.values(s.picks || {}).map(p => p.add)).filter(x => String(x || '').trim()).length; }
+
+  /* 학생 한 명: 앞·뒤 개인 문장, 활동별 추가기록 */
+  function personal(s, items, after){
+    const prev = h('p.own-prev'), meter = h('div.meter-txt'), lint = h('div.lint', { style:{ padding:'0' } });
+    const show = () => {
+      clear(prev);
+      const ps = parts(st, s);
+      ps.forEach((x, i) => { if(i) prev.appendChild(document.createTextNode(' ')); prev.appendChild(x.own ? h('mark.own', x.t) : h('span', x.t)); });
+      if(!ps.length) prev.appendChild(h('span.muted', '표현을 고르거나 개인 문장을 적으면 여기 모여요.'));
+      const t = compose(st, s), b = neisBytes(t);
+      clear(meter).append(h('span', `${Math.ceil(b / 3)}자 / ${LIM}자`), h('span', { style:{ color: b > LIM * 3 ? 'var(--err)' : null } }, `${b.toLocaleString()} / ${(LIM * 3).toLocaleString()} Byte`));
+      clear(lint);
+      SGB.add(lint, [E.lint(t, st.area, { limitChars: LIM }).filter(x => x.level === 'stop').map(x => h('div.lint-item', h('span.tag.stop', '입력 불가'), h('div', h('q', x.hit), h('small', x.why))))]);
+      after && after();
+    };
+    const area = (v, ph, on) => { const ta = h('textarea', { rows: 2, placeholder: ph }); ta.value = v || ''; ta.addEventListener('input', () => { on(ta.value); saveSoon(); show(); }); return ta; };
+    const body = h('div.own-box',
+      h('label.f', h('div.lab', h('b', '앞쪽 개인 문장'), h('span.ask', '모든 표현 앞에 들어가요')), area(s.pre, '예) 실험 도구를 미리 점검하고 모둠원에게 역할을 제안함.', v => s.pre = v)),
+      h('div.own-items', items.map(it => {
+        s.picks = s.picks || {};
+        const p = s.picks[it.id] = s.picks[it.id] || { v:'', add:'' };
+        const txt = h('div.own-var');
+        const draw = () => { const v = it.vars.find(x => x.id === p.v); clear(txt).append(v ? v.text : '— 이 활동은 넣지 않음'); txt.classList.toggle('muted', !v); };
+        const sel = h('select.pick', { onchange: e => { p.v = e.target.value; S.save(); draw(); show(); } }, h('option', { value:'' }, '—'),
+          it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null));
+        draw();
+        const addIn = h('input', { type:'text', value: p.add || '', placeholder:'이 활동 뒤에 덧붙일 내용 (추가기록)' });
+        addIn.addEventListener('input', () => { p.add = addIn.value; saveSoon(); show(); });
+        return h('div.own-item', h('div.own-item-h', h('b', `${st.items.indexOf(it) + 1}. ${it.title || '활동'}`), sel), txt, addIn);
+      })),
+      h('label.f', { style:{ marginTop:'14px' } }, h('div.lab', h('b', '뒤쪽 개인 문장'), h('span.ask', '모든 표현 뒤에 들어가요')), area(s.post, '예) 실험 결과가 예상과 다르자 원인을 끝까지 찾아 보고서를 보완함.', v => s.post = v)),
+      h('div.own-paper', h('div.own-paper-h', h('b', '완성 문장 미리보기'), h('span', h('mark.own', '개인 문장'), ' 표시')), prev, meter, lint));
+    show();
+    modal(`${who(s)} ${s.name}`, body, [{ label:'완료', primary: true, run: () => { S.save(); V.rerender(true); } }]);
+  }
+
+  /* ── 3. 완성 문장 */
+  function resultTab(){
+    root.appendChild(groupBar());
+    if(!grp){ root.appendChild(h('div.empty', h('b', '학생 묶음이 없어요'), h('button.btn.primary', { onclick: addGroup }, '+ 학생 묶음 추가'))); return; }
+    const rows = grp.students.map(s => { const t = compose(st, s); return { s, t, b: neisBytes(t), link: rosterOf(s) }; });
+    const dm = dupMap(st, grp);
+    const done = rows.filter(r => r.t).length, over = rows.filter(r => r.b > LIM * 3).length, linked = rows.filter(r => r.t && r.link).length;
+    const stat = (v, l, c) => h('div.card.stat-card', h('div.stat', h('b', { style: c ? { color: c } : null }, v), h('span', l)));
+    root.appendChild(h('div.grid.g4', { style:{ marginBottom:'18px' } },
+      stat(grp.students.length, '학생'), stat(done, '문장이 생긴 학생'),
+      stat(dm.size, '같은 문장인 학생', dm.size ? 'var(--err)' : null), stat(over, `${LIM}자 넘은 학생`, over ? 'var(--err)' : null)));
+    if(dm.size) root.appendChild(h('div.callout.warn', h('div', h('p', h('b', '완성 문장이 똑같은 학생이 있어요. '), '같은 내용을 여러 학생에게 그대로 넣으면 개별적 특성이 드러나지 않아요. [학생별로 고르기]에서 표현을 바꾸거나 개인 문장을 넣어 주세요.'))));
+    root.appendChild(h('div.bank-tools',
+      linked ? h('button.btn.primary.sm', { onclick: () => sendDrafts(rows.filter(r => r.t && r.link)) }, `작성 화면으로 보내기 (${linked}명)`) : null,
+      h('button.btn.sm', { onclick: () => copyText(rows.map(r => [r.s.cls, r.s.num, r.s.name, r.t].join('\t')).join('\n')) }, '표 전체 복사 (엑셀에 붙여넣기)'),
+      h('button.btn.sm', { onclick: () => exportCsv(rows) }, '엑셀용 내려받기'),
+      h('span.spacer'),
+      h('span.bank-legend', h('mark.own', '개인 문장'), ' = 앞·뒤 개인 문장과 추가기록')));
+    if(!linked && done) root.appendChild(h('p.bank-note', '이 묶음은 우리 반 명렬표와 이어져 있지 않아서 작성 화면으로는 보낼 수 없어요. 복사하거나 내려받아 NEIS에 입력해 주세요.'));
+    root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl.result-tbl',
+      h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '완성 문장'), h('th', '분량'), h('th', ''))),
+      h('tbody', rows.map(r => {
+        const ps = parts(st, r.s);
+        const same = dm.get(r.s.id);
+        const ls = r.t ? E.lint(r.t, st.area, { limitChars: LIM }).filter(x => x.level === 'stop') : [];
+        return h('tr' + (same ? '.dup' : ''),
+          h('td.num', (r.s.cls ? r.s.cls + '-' : '') + r.s.num), h('td.nm', r.s.name),
+          h('td.txt', ps.length ? ps.map((x, i) => [i ? ' ' : null, x.own ? h('mark.own', x.t) : h('span', x.t)]) : h('span.muted', '(아직 고른 표현이 없어요)'),
+            same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(who).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
+          h('td.len' + (r.b > LIM * 3 ? '.over' : ''), r.t ? `${Math.ceil(r.b / 3)}/${LIM}자` : ''),
+          h('td.acts', r.t ? h('button.btn.sm', { onclick: () => copyText(r.t) }, '복사') : null,
+            r.link ? h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + st.area, { s: r.s.num, subj: st.subj || undefined }) }, '작성 화면') : null));
+      })))));
+  }
+  function sendDrafts(rows){
+    const d = S.d, bucket = d.drafts[st.area] = d.drafts[st.area] || {};
+    const fresh = [], same = [], diff = [];
+    for(const r of rows){
+      const cur = bucket[draftKey(st, r.link.num)];
+      const t = cur && String(cur.text || '').trim();
+      (!t ? fresh : t === r.t ? same : diff).push(r);
+    }
+    let how = 'skip';
+    const seg = h('div.seg', [['skip', '그대로 두기'], ['replace', '바꾸기'], ['append', '뒤에 붙이기']].map(([k, l]) => h('button' + (k === how ? '.on' : ''), { onclick: e => { how = k; Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
+    modal('작성 화면으로 보내기', h('div',
+      h('p', { style:{ marginTop:0 } }, `${areaName(st.area)}${st.subj ? ' · ' + st.subj : ''} 작성 화면의 [완성 문장] 칸에 넣어요.`),
+      h('ul', { style:{ fontSize:'14px', color:'var(--slate)', paddingLeft:'18px' } },
+        h('li', `비어 있어서 새로 넣을 학생 ${fresh.length}명`), same.length ? h('li', `이미 같은 문장인 학생 ${same.length}명 (그대로)`) : null,
+        diff.length ? h('li', h('b', `이미 다른 글이 있는 학생 ${diff.length}명`)) : null),
+      diff.length ? h('div.f', h('div.lab', h('b', '다른 글이 있으면')), seg) : null),
+      [{ label:'취소' }, { label:'보내기', primary: true, run: () => {
+        const at = new Date().toISOString(); let n = 0;
+        const put = (r, text) => { const k = draftKey(st, r.link.num); const dr = bucket[k] = bucket[k] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' }; dr.text = text; dr.at = at; dr.checks = {}; n++; };
+        fresh.forEach(r => put(r, r.t));
+        if(how === 'replace') diff.forEach(r => put(r, r.t));
+        if(how === 'append') diff.forEach(r => put(r, (String(bucket[draftKey(st, r.link.num)].text).trim() + ' ' + r.t).trim()));
+        S.save(); toast(`${n}명의 작성 화면에 넣었어요`);
+      } }]);
+  }
+  function exportCsv(rows){
+    const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+    const lines = [['반', '번호', '이름', '문장', '글자수(한글 환산)', 'Byte'].map(q).join(',')];
+    for(const r of rows) lines.push([r.s.cls, r.s.num, r.s.name, r.t, Math.ceil(r.b / 3), r.b].map(q).join(','));
+    download(`문장은행_${setLabel(st).replace(/[\\/:*?"<>|\s]+/g, '_')}_${grp.name.replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+  }
+};
+
+/* 처음 안내 */
+function intro(){
+  return h('div.bank-intro',
+    h('div.how3',
+      h('div.how', h('span.how-n', '1'), h('b', '활동마다 표현을 여러 개'), h('p', '한 활동을 A, B, C… 처럼 서로 다른 말로 써 둬요. AI가 다른 표현을 만들어 주고, 너무 비슷한 표현은 표시해 줘요.')),
+      h('div.how', h('span.how-n', '2'), h('b', '학생마다 다르게 고르기'), h('p', '학생 칸에서 글자만 고르면 돼요. [골고루 채우기]를 누르면 같은 조합이 생기지 않게 나눠 줘요.')),
+      h('div.how', h('span.how-n', '3'), h('b', '그 학생만의 문장 붙이기'), h('p', '앞·뒤 개인 문장과 활동별 추가기록을 붙여 완성해요. 똑같은 문장인 학생은 빨갛게 알려 줘요.'))),
+    h('div.form-pic', { 'aria-hidden':'true' },
+      h('div.fp-row.fp-h', h('span', '번호'), h('span', '앞쪽 개인'), h('span', '1. 광합성 실험'), h('span', '추가기록'), h('span', '2. 수업 태도'), h('span', '뒤쪽 개인')),
+      h('div.fp-row', h('span', '1'), h('span', '…'), h('span.fp-l', 'A'), h('span', ''), h('span.fp-l', 'C'), h('span', '…')),
+      h('div.fp-row', h('span', '2'), h('span', ''), h('span.fp-l', 'B'), h('span', '…'), h('span.fp-l', 'A'), h('span', '')),
+      h('div.fp-row', h('span', '3'), h('span', '…'), h('span.fp-l', 'D'), h('span', ''), h('span.fp-l', 'B'), h('span', '…'))),
+    h('p.bank-note', '학교에서 쓰던 엑셀 입력 양식(성취기준 시트의 A~P 표현, 반별 시트의 글자 고르기)을 그대로 불러올 수도 있어요.'),
+    h('div.row', { style:{ marginTop:'18px', gap:'10px' } },
+      h('button.btn.primary', { onclick: () => editSet(null) }, '+ 새 문장 묶음 만들기'),
+      h('button.btn', { onclick: importFlow }, '엑셀 입력 양식 불러오기')));
+}
+
+/* 작성 화면에서 쓰는 도우미: 이 학생의 문장 은행 조합 */
+V.bankFor = function(area, num, subj){
+  const out = [];
+  for(const st of sets()){
+    if(st.area !== area || (area === 'seteuk' && st.subj !== subj)) continue;
+    for(const g of st.groups) for(const s of g.students){
+      const r = rosterOf(s); if(!r || r.num !== num) continue;
+      const t = compose(st, s); if(t) out.push({ set: st, group: g, student: s, text: t });
+    }
+  }
+  return out;
+};
+V.bankSetLabel = setLabel;
+V.bankReadForm = readForm;
+})();

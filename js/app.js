@@ -39,11 +39,17 @@ SGB.go = (route, params) => {
 SGB.setParams = (params) => { const s = navStore() || {}; navStore({ h: s.h || 'home', params: Object.assign(s.params || {}, params) }); };
 function render(keepScroll){
   const { hh, route, sub, params } = parse();
+  // 예전 주소: 활동 예시문 · 문장 배정은 이제 자율·자치 / 진로 화면 안의 탭
+  if(route === 'activities' || route === 'assign'){
+    const g = params.g === 'career' || params.embed === 'career' ? 'career' : 'jayul';
+    SGB.go('write-' + g, { t: route === 'activities' ? 'acts' : 'assign', term: params.term });
+    return;
+  }
   const view = $('#view');
   const y = window.scrollY;
   clear(view);
   const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
-  const page = h('div.page' + (route === 'assign' || route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
+  const page = h('div.page' + (route === 'bank' || route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
   view.appendChild(page);
   try{
     if(route === 'write') V.write(page, Object.assign({ area: sub }, params));
@@ -71,7 +77,7 @@ function steps(){
     activities: d.activities.some(a => a.sentences.length),
     assign: d.students.length > 0 && d.activities.some(a => a.sentences.length) && d.attendance.files.length > 0
   };
-  const order = ['class', 'attendance', 'activities', 'assign'];
+  const order = ['class', 'attendance'];
   $$('.nav .step').forEach(s => { const k = s.dataset.step; s.classList.toggle('done', !!done[k]); s.textContent = done[k] ? '✓' : String(order.indexOf(k) + 1); });
   return done;
 }
@@ -98,7 +104,8 @@ const ICONS = {
   spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   warn:'<path d="M12 4 21 20H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',
-  mine:'<path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M9 10.5h6M9 14h6M9 17.5h3.5"/>'
+  mine:'<path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M9 10.5h6M9 14h6M9 17.5h3.5"/>',
+  bank:'<rect x="3.5" y="4.5" width="17" height="15" rx="1"/><path d="M3.5 9.5h17M9 9.5v10"/><path d="M12 13h5.5M12 16h4"/>'
 };
 function svg(k){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[k] || '') + '</svg>'; }
 function icon(k, cls){ return h('span.ico-tile' + (cls ? '.' + cls.split(' ').join('.') : ''), { html: svg(k) }); }
@@ -116,7 +123,7 @@ function home(root){
     h('p.sub', '영역마다 꼭 필요한 것만 물어봐요. AI가 기재요령 원문을 보며 초안을 쓰고, 선생님은 확인하고 다듬기만 하면 돼요.'),
     h('div.cta',
       h('a.btn.primary.lg', { href:'#write-seteuk' }, 'AI와 세특 쓰기'),
-      h('a.btn.link', { href: done.class ? '#assign' : '#class' }, '예시문 배정하기')),
+      h('a.btn.link', { href:'#bank' }, '같은 활동, 다른 표현 (문장 은행)')),
     h('div.hero-facts',
       h('span', '우리 반 ', h('b', d.students.length + '명')),
       h('span', '출결 기록 ', h('b', d.attendance.records.length + '건')),
@@ -143,16 +150,18 @@ function home(root){
       h('h3', a.name), h('p', a.who), h('span.go', '쓰러 가기')))))));
 
   // 3. 배정 흐름
+  const nOf = g => E.activitiesFor(g, d.settings.term).reduce((n, a) => n + a.sentences.length, 0);
   const st = [
-    ['class', '우리 반 명렬표', 'NEIS 학생명렬표 PDF를 그대로 올려요.', d.students.length ? `${d.students.length}명` : ''],
-    ['attendance', '월별 출결', '달마다 [월별 출결 현황] 엑셀을 올려요.', d.attendance.files.length ? `${d.attendance.records.length}건` : ''],
-    ['activities', '활동 예시문', '부서에서 받은 자율·자치·진로 예시문 파일을 올려요.', nSent ? `${nSent}문장` : ''],
-    ['assign', '문장 배정', '출결과 대조해 겹치지 않게 나눠요. 복사해서 NEIS에 붙여요.', '']
+    ['class', '우리 반 명렬표', 'NEIS 학생명렬표 PDF를 그대로 올려요.', d.students.length ? `${d.students.length}명` : '', () => SGB.go('class')],
+    ['attendance', '월별 출결', '달마다 [월별 출결 현황] 엑셀을 올려요.', d.attendance.files.length ? `${d.attendance.records.length}건` : '', () => SGB.go('attendance')],
+    ['jayul', '자율·자치 예시문', '자율·자치활동 화면 안에서 예시문을 넣고, 출결과 대조해 배정해요.', nOf('jayul') ? `${nOf('jayul')}문장` : '', () => SGB.go('write-jayul', { t: nOf('jayul') ? 'assign' : 'acts' })],
+    ['career', '진로 예시문', '진로활동 화면 안에서 같은 순서로 넣고 배정해요.', nOf('career') ? `${nOf('career')}문장` : '', () => SGB.go('write-career', { t: nOf('career') ? 'assign' : 'acts' })]
   ];
+  const doneOf = k => k === 'jayul' || k === 'career' ? nOf(k) > 0 : done[k];
   root.appendChild(h('section.section.white', h('div.wrap',
     h('div.sec-head', h('p.kicker', '고덕중 원칙'), h('h2', '예시문은 겹치지 않게, 빠진 날은 빼고.'), h('p', '자율·자치와 진로 예시문을 학생마다 다르게 나누고, 그날 그 교시에 없던 학생은 자동으로 빼요.')),
-    h('div.flow', st.map(([k, t, s, v], i) => h('a', { href:'#' + k },
-      h('div.no', h('span.num' + (done[k] ? '.done' : ''), done[k] ? '✓' : String(i + 1)), done[k] ? h('span.tag.ok', '완료' + (v ? ' · ' + v : '')) : h('span.muted', '할 일')),
+    h('div.flow', st.map(([k, t, s, v, go], i) => h('a', { href:'#' + (k === 'jayul' || k === 'career' ? 'write-' + k : k), onclick: e => { e.preventDefault(); go(); } },
+      h('div.no', h('span.num' + (doneOf(k) ? '.done' : ''), doneOf(k) ? '✓' : String(i + 1)), doneOf(k) ? h('span.tag.ok', '완료' + (v ? ' · ' + v : '')) : h('span.muted', '할 일')),
       h('h3', t), h('p', s)))))));
 
   // 4. 쓰기 전에 (설정 앱 같은 묶음 목록)
@@ -423,8 +432,39 @@ function welcome(){
 V.welcome = welcome;
 
 /* ── 시작 */
+/* ════════ 자동 저장 표시 ════════ */
+function savePill(flash){
+  const p = $('#savePill'); if(!p) return;
+  const st = S.status();
+  const tm = st.lastSaved ? st.lastSaved.toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit' }) : '';
+  p.classList.toggle('bad', !st.durable);
+  p.lastChild.textContent = !st.durable ? '저장 안 됨 · 백업 필요' : tm ? `저장됨 ${tm}` : '자동 저장';
+  if(flash && st.durable){ p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+}
+function saveInfo(){
+  const d = S.d, st = S.status();
+  const n = Object.values(d.drafts).reduce((s, b) => s + Object.values(b).filter(x => x && String(x.text || '').trim()).length, 0);
+  modal(st.durable ? '쓴 내용은 자동으로 저장돼요' : '지금은 저장이 되지 않아요', h('div.save-info',
+    st.durable
+      ? h('p', '글자를 입력할 때마다 ', h('b', '이 컴퓨터의 이 브라우저'), '에 바로 저장돼요. 창을 닫거나 새로고침해도 그대로 남아 있어요. 서버로는 보내지 않아요.')
+      : h('div.callout.warn', h('div', h('p', h('b', '이 브라우저가 저장을 막고 있어요. '), '새로고침하거나 창을 닫으면 쓴 내용이 사라져요. 지금 백업 파일을 내려받아 두세요.'))),
+    h('ul.save-facts',
+      h('li', h('b', '지금 저장된 것'), h('span', `작성 문장 ${n}개 · 학생 ${d.students.length}명 · 문장 은행 ${d.bank.sets.length}묶음`)),
+      h('li', h('b', '마지막 저장'), h('span', st.lastSaved ? st.lastSaved.toLocaleString('ko-KR') : '이번에 연 뒤로는 아직 없음')),
+      h('li', h('b', '저장 위치'), h('span', AI.inClaudeSite() ? 'Claude 버전 (claude.ai) 전용 저장 공간' : location.host + ' 주소 전용 저장 공간'))),
+    h('div.callout', h('div',
+      h('p', h('b', '이럴 때는 보이지 않아요. '), '다른 컴퓨터, 다른 브라우저, 시크릿 창, 브라우저 기록 삭제 후, 그리고 웹사이트 주소와 Claude 버전 사이(저장 공간이 서로 따로예요).'),
+      h('p', '옮기거나 지켜 두려면 백업 파일을 내려받아 두고, 다른 곳에서 [설정 · 백업]의 불러오기로 열어요.')))),
+    [{ label:'설정 · 백업', run: () => SGB.go('prefs') }, { spacer: true },
+     { label:'백업 파일 내려받기', primary: true, run: () => { SGB.download(`생기부작성실_백업_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S.d, null, 1)); return false; } }]);
+}
+
 function start(){
   S.load(); seed();
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); }catch(e){}   // 브라우저가 임의로 지우지 않게 요청
+  document.addEventListener('sgb:saved', () => savePill(true));
+  const sp = $('#savePill'); if(sp) sp.addEventListener('click', saveInfo);
+  savePill(false);
   AI.initArtifact().then(() => {
     pill(); if(location.hash === '#prefs') render(true);
     if(welcomeWanted()) setTimeout(welcome, 400);   // 화면이 먼저 뜬 뒤 안내 창
