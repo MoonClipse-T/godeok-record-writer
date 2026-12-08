@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>생활기록부 작성실</title>
-<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 활동 예시문을 학생별로 배정한다. 검정 상단 바와 왼쪽 메뉴, 각진 흰 화면에 파란색 하나를 쓰는 업무 도구 디자인.">
+<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 활동 예시문을 학생별로 배정한다. 반투명 상단 바, 색 아이콘이 붙은 사이드 메뉴, 둥근 카드와 은은한 그림자의 Apple 계열 디자인.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
-<link rel="stylesheet" href="css/style.css?v=20261208h">
+<link rel="stylesheet" href="css/style.css?v=20261208l">
 </head>
 <body>
 <header class="shell">
   <button class="menu" id="menuBtn" aria-label="메뉴 열기">&#9776;</button>
-  <a class="shell-brand" href="#home"><span class="org">고덕중학교</span><span class="bar"></span><b>생활기록부 작성실</b></a>
+  <a class="shell-brand" href="#home"><span class="app-icon" data-ico="pen"></span><b>생활기록부 작성실</b><span class="org">고덕중학교</span></a>
   <nav class="shell-links" aria-label="바로가기">
     <a href="#write-seteuk" data-r="write-seteuk">작성하기</a>
     <a href="#assign" data-r="assign">예시문 배정</a>
@@ -26,7 +26,7 @@
 <div class="app">
   <aside class="side" id="side">
     <nav class="nav" aria-label="주 메뉴">
-      <a href="#home" data-r="home"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4v6.3H10V10H6v3.5H2.5z"/></svg>처음 화면</a>
+      <a href="#home" data-r="home"><span class="ico-tile indigo" data-ico="home"></span>처음 화면</a>
 
       <div class="nav-label">준비하기</div>
       <a href="#class" data-r="class"><span class="step" data-step="class">1</span>우리 반 명렬표</a>
@@ -35,16 +35,16 @@
       <a href="#assign" data-r="assign"><span class="step" data-step="assign">4</span>문장 배정</a>
 
       <div class="nav-label">AI와 함께 쓰기</div>
-      <a href="#write-seteuk" data-r="write-seteuk"><span class="dot sq sky"></span>교과 세특</a>
-      <a href="#write-haengteuk" data-r="write-haengteuk"><span class="dot sq peach"></span>행동특성 및 종합의견</a>
-      <a href="#write-club" data-r="write-club"><span class="dot sq mint"></span>동아리활동</a>
-      <a href="#write-jayul" data-r="write-jayul"><span class="dot sq lavender"></span>자율·자치활동</a>
-      <a href="#write-career" data-r="write-career"><span class="dot sq yellow"></span>진로활동</a>
+      <a href="#write-seteuk" data-r="write-seteuk"><span class="ico-tile sky" data-ico="seteuk"></span>교과 세특</a>
+      <a href="#write-haengteuk" data-r="write-haengteuk"><span class="ico-tile peach" data-ico="haengteuk"></span>행동특성 및 종합의견</a>
+      <a href="#write-club" data-r="write-club"><span class="ico-tile mint" data-ico="club"></span>동아리활동</a>
+      <a href="#write-jayul" data-r="write-jayul"><span class="ico-tile lavender" data-ico="jayul"></span>자율·자치활동</a>
+      <a href="#write-career" data-r="write-career"><span class="ico-tile yellow" data-ico="career"></span>진로활동</a>
 
       <div class="nav-label">찾아보기</div>
-      <a href="#guide" data-r="guide"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3"/><path d="m5.8 9.2 1.6 1.6 3-3.2"/></svg>쉬운 기재 기준</a>
-      <a href="#search" data-r="search"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.6 3.6"/></svg>원문 검색</a>
-      <a href="#prefs" data-r="prefs"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2 4.5h12M2 11.5h12"/><circle cx="5.5" cy="4.5" r="1.6" fill="#fff"/><circle cx="10.5" cy="11.5" r="1.6" fill="#fff"/></svg>설정 · 백업</a>
+      <a href="#guide" data-r="guide"><span class="ico-tile green" data-ico="guide"></span>쉬운 기재 기준</a>
+      <a href="#search" data-r="search"><span class="ico-tile gray" data-ico="search"></span>원문 검색</a>
+      <a href="#prefs" data-r="prefs"><span class="ico-tile gray" data-ico="prefs"></span>설정 · 백업</a>
     </nav>
     <div class="side-foot">
       <b>2026학년도 · 2학년</b>
@@ -56,16 +56,16 @@
   </div>
 </div>
 
-<script src="data/config.js?v=20261208h"></script>
-<script src="data/rules-excerpts.js?v=20261208h"></script>
-<script src="data/source-text.js?v=20261208h" defer></script>
-<script src="js/core.js?v=20261208h"></script>
-<script src="js/io.js?v=20261208h"></script>
-<script src="js/engine.js?v=20261208h"></script>
-<script src="js/ai.js?v=20261208h"></script>
-<script src="js/views-prep.js?v=20261208h"></script>
-<script src="js/views-write.js?v=20261208h"></script>
-<script src="js/views-guide.js?v=20261208h"></script>
-<script src="js/app.js?v=20261208h"></script>
+<script src="data/config.js?v=20261208l"></script>
+<script src="data/rules-excerpts.js?v=20261208l"></script>
+<script src="data/source-text.js?v=20261208l" defer></script>
+<script src="js/core.js?v=20261208l"></script>
+<script src="js/io.js?v=20261208l"></script>
+<script src="js/engine.js?v=20261208l"></script>
+<script src="js/ai.js?v=20261208l"></script>
+<script src="js/views-prep.js?v=20261208l"></script>
+<script src="js/views-write.js?v=20261208l"></script>
+<script src="js/views-guide.js?v=20261208l"></script>
+<script src="js/app.js?v=20261208l"></script>
 </body>
 </html>

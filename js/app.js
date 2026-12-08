@@ -42,7 +42,7 @@ function render(keepScroll){
   const y = window.scrollY;
   clear(view);
   const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
-  const page = h('div.page' + (route === 'assign' || route === 'write' ? '.wide' : isHome ? '.home' : ''));
+  const page = h('div.page' + (route === 'assign' || route === 'write' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
   view.appendChild(page);
   try{
     if(route === 'write') V.write(page, Object.assign({ area: sub }, params));
@@ -82,33 +82,63 @@ function pill(){
   p.onclick = () => SGB.go('prefs');
 }
 
+/* ════════ 아이콘 (선 아이콘, 흰색으로 타일 위에) ════════ */
+const ICONS = {
+  pen:'<path d="M14.5 4.5l5 5L9 20H4v-5z"/><path d="M12.5 6.5l5 5"/>',
+  home:'<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',
+  seteuk:'<path d="M5 4.5h10.5A3.5 3.5 0 0 1 19 8v12H8.5A3.5 3.5 0 0 1 5 16.5z"/><path d="M5 16.5A3.5 3.5 0 0 1 8.5 13H19"/>',
+  haengteuk:'<circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.7 4-5.6 7-5.6s5.8 1.9 7 5.6"/>',
+  club:'<circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.4"/><path d="M3.5 19.5c.9-3.1 3-4.7 5.5-4.7s4.6 1.6 5.5 4.7"/><path d="M15.2 14.6c2.3 0 4.2 1.5 5 4.4"/>',
+  jayul:'<path d="M6 21V4"/><path d="M6 4.5h11l-2.2 4L17 12.5H6"/>',
+  career:'<circle cx="12" cy="12" r="8.5"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1z"/>',
+  guide:'<path d="M6.5 3h8l4 4v14h-12z"/><path d="m9.2 13.2 2 2 3.8-4"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.6-4.6"/>',
+  prefs:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  warn:'<path d="M12 4 21 20H3z"/><path d="M12 10v4.5M12 17.2v.3"/>'
+};
+function svg(k){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[k] || '') + '</svg>'; }
+function icon(k, cls){ return h('span.ico-tile' + (cls ? '.' + cls.split(' ').join('.') : ''), { html: svg(k) }); }
+V.icon = icon;
+
 /* ════════ 처음 화면 ════════ */
 function home(root){
   const d = S.d, done = steps();
   const nSent = d.activities.reduce((s, a) => s + a.sentences.length, 0);
-  const arrow = () => h('span', { 'aria-hidden':'true' }, '→');
 
-  // 1. 머리
-  root.appendChild(h('section.lede',
-    h('div',
-      h('p.eyebrow', '2026학년도 학교생활기록부 · 중학교'),
-      h('h1', '칸만 채우면,', h('br'), h('em', '기재요령에 맞는 문장'), '이', h('br'), '됩니다.')),
-    h('div',
-      h('p', '영역마다 꼭 필요한 것만 칸으로 물어요. AI가 기재요령 원문을 보며 초안을 쓰고, 선생님은 확인하고 다듬기만 하면 됩니다.'),
-      h('div.row',
-        h('a.btn.primary.lg', { href:'#write-seteuk' }, 'AI와 세특 쓰기', arrow()),
-        h('a.btn.lg', { href: done.class ? '#assign' : '#class' }, '예시문 배정하기', arrow())),
-      h('div.lede-facts',
-        h('div', h('b', String(d.students.length)), h('span', '우리 반 학생')),
-        h('div', h('b', String(d.attendance.records.length)), h('span', '출결 기록')),
-        h('div', h('b', String(nSent)), h('span', '활동 예시문'))))));
+  // 1. 머리 + 실제 작성 화면 미리보기
+  root.appendChild(h('section.hero',
+    h('p.eyebrow', icon('spark', 'sky'), '2026학년도 학교생활기록부 · 중학교'),
+    h('h1', '칸만 채우면,', h('br'), h('span.grad', '기재요령에 맞는 문장'), '이 됩니다.'),
+    h('p.sub', '영역마다 꼭 필요한 것만 물어봐요. AI가 기재요령 원문을 보며 초안을 쓰고, 선생님은 확인하고 다듬기만 하면 돼요.'),
+    h('div.cta',
+      h('a.btn.primary.lg', { href:'#write-seteuk' }, 'AI와 세특 쓰기'),
+      h('a.btn.link', { href: done.class ? '#assign' : '#class' }, '예시문 배정하기')),
+    h('div.hero-facts',
+      h('span', '우리 반 ', h('b', d.students.length + '명')),
+      h('span', '출결 기록 ', h('b', d.attendance.records.length + '건')),
+      h('span', '활동 예시문 ', h('b', nSent + '문장'))),
+    h('div.shot', { 'aria-hidden':'true' },
+      h('div.shot-bar', h('i'), h('i'), h('i'), h('span', '교과 세특 · 과학')),
+      h('div.shot-body',
+        h('div',
+          h('div.shot-f', h('small', '과목'), h('div.shot-chips', ['국어', '수학', '영어', '과학', '사회'].map(x => h('em' + (x === '과학' ? '.on' : ''), x)))),
+          h('div.shot-f', h('small', '단원 / 성취기준'), h('div', '물질의 상태 변화 — 입자 모형으로 상태 변화 설명하기')),
+          h('div.shot-f', h('small', '수업 활동 · 수행평가 장면'), h('div', '모둠 실험에서 온도에 따른 기화 속도를 비교하고, 결과를 입자 운동으로 설명함')),
+          h('div.shot-f', h('small', '눈에 띈 태도'), h('div', '친구의 질문에 근거를 들어 차근차근 답함'))),
+        h('div.shot-paper',
+          h('header', icon('spark', 'sky sm'), '완성 문장', h('span.tag.ok', '기재요령 확인 완료')),
+          h('p', '물질의 상태 변화 단원에서 온도에 따른 기화 속도를 비교하는 모둠 실험을 설계하고, 결과를 입자의 운동으로 설명하여 현상과 원리를 연결하는 능력이 돋보임. 모둠원의 질문에 실험 결과를 근거로 차근차근 답하며 함께 이해를 넓혀 가는 모습을 보임.'),
+          h('div.shot-meter', h('i', h('b')), h('small', h('span', '명사형 종결 · 이름 없음 · 영문 없음'), h('span', '336 / 1,500 Byte'))),
+          h('div.shot-ok', h('span.tag.ok', '✓ 명사형 종결'), h('span.tag.ok', '✓ 금지어 없음'), h('span.tag.sky', '초안 · 교사 확인 필요')))))));
 
   // 2. 영역
-  root.appendChild(h('section.band', h('div.wrap',
-    h('div.sec-head', h('h2', '어떤 영역을 쓰시나요?'), h('p', '영역마다 기재요령이 정한 글자 수와 꼭 들어갈 내용이 달라요. 고르면 그 영역에 맞는 칸이 열려요.')),
-    h('div.areas', Object.values(window.AREAS).map((a, i) => h('a.area', { href:'#write-' + a.key },
-      h('div.k', h('i.sq.' + a.tint), '0' + (i + 1), h('span.spacer'), window.LIMITS[a.key].chars + '자'),
-      h('h3', a.name), h('p', a.who), h('span.go', { 'aria-hidden':'true' }, '→')))))));
+  root.appendChild(h('section.section', h('div.wrap',
+    h('div.sec-head', h('p.kicker', '다섯 영역'), h('h2', '어떤 영역을 쓰시나요?'), h('p', '영역마다 기재요령이 정한 글자 수와 꼭 들어갈 내용이 달라요. 고르면 그 영역에 맞는 칸이 열려요.')),
+    h('div.areas', Object.values(window.AREAS).map(a => h('a.area', { href:'#write-' + a.key },
+      h('div.k', icon(a.key, a.tint + ' lg'), h('span.tag', window.LIMITS[a.key].chars + '자')),
+      h('h3', a.name), h('p', a.who), h('span.go', '쓰러 가기')))))));
 
   // 3. 배정 흐름
   const st = [
@@ -117,29 +147,29 @@ function home(root){
     ['activities', '활동 예시문', '부서에서 받은 자율·자치·진로 예시문 파일을 올려요.', nSent ? `${nSent}문장` : ''],
     ['assign', '문장 배정', '출결과 대조해 겹치지 않게 나눠요. 복사해서 NEIS에 붙여요.', '']
   ];
-  root.appendChild(h('section.band.alt', h('div.wrap',
-    h('div.sec-head', h('h2', '자율·자치 / 진로 예시문 배정'), h('p', '고덕중 원칙 — 학생마다 겹치지 않게, 그날 그 교시에 없던 학생은 빼고.')),
+  root.appendChild(h('section.section.white', h('div.wrap',
+    h('div.sec-head', h('p.kicker', '고덕중 원칙'), h('h2', '예시문은 겹치지 않게, 빠진 날은 빼고.'), h('p', '자율·자치와 진로 예시문을 학생마다 다르게 나누고, 그날 그 교시에 없던 학생은 자동으로 빼요.')),
     h('div.flow', st.map(([k, t, s, v], i) => h('a', { href:'#' + k },
-      h('div.no', '0' + (i + 1), done[k] ? h('span.tag.ok', '완료' + (v ? ' · ' + v : '')) : h('span.muted', '할 일')),
+      h('div.no', h('span.num' + (done[k] ? '.done' : ''), done[k] ? '✓' : String(i + 1)), done[k] ? h('span.tag.ok', '완료' + (v ? ' · ' + v : '')) : h('span.muted', '할 일')),
       h('h3', t), h('p', s)))))));
 
-  // 4. 쓰기 전에
-  root.appendChild(h('section.band', h('div.wrap',
-    h('div.sec-head', h('h2', '쓰기 전에 꼭 확인하세요'), h('p', h('a', { href:'#guide' }, '쉬운 기재 기준 전체 보기 →'))),
-    h('div.notice',
-      h('div.notice-row', h('span.lbl', 'AI 사용'), h('div', h('b', 'AI는 초안·윤문 보조로만 씁니다.'),
-        h('p', '기재요령 19쪽은 "AI를 활용하여 생성한 자료를 학교생활기록부의 서술형 항목에 그대로 입력하는 행위"를 금지합니다. 최종 입력 전에 허위·과장 여부와 유의사항 준수를 직접 확인해 주세요.'))),
-      h('div.notice-row', h('span.lbl', '개인정보'), h('div', h('b', '학생 정보는 이 브라우저에만 저장됩니다.'),
-        h('p', 'AI에게는 학생 이름·번호를 보내지 않고, 선생님이 적은 관찰 내용과 기재요령 원문만 보냅니다. 공용 컴퓨터라면 다 쓴 뒤 [설정 · 백업]에서 지워 주세요.'))),
-      h('div.notice-row', h('span.lbl', '처음이라면'), h('div', h('b', '3분이면 됩니다.'),
-        h('p', '어떤 내용은 쓰면 안 되는지부터 확인해요. ', h('a', { href:'#guide' }, '쉬운 기재 기준'), ' · ', h('a', { href:'#search' }, '원문 검색'))))))));
+  // 4. 쓰기 전에 (설정 앱 같은 묶음 목록)
+  root.appendChild(h('section.section', h('div.wrap',
+    h('div.sec-head', h('p.kicker', '꼭 확인'), h('h2', '쓰기 전에 알아 두세요')),
+    h('div.group',
+      h('div.group-row', icon('warn', 'peach'), h('div', h('b', 'AI는 초안·윤문 보조로만 써요'),
+        h('p', '기재요령 19쪽은 "AI를 활용하여 생성한 자료를 학교생활기록부의 서술형 항목에 그대로 입력하는 행위"를 금지해요. 최종 입력 전에 허위·과장 여부와 유의사항을 직접 확인해 주세요.'))),
+      h('div.group-row', icon('lock', 'sky'), h('div', h('b', '학생 정보는 이 브라우저에만 저장돼요'),
+        h('p', 'AI에게는 학생 이름·번호 대신 ○○을 보내고, 선생님이 적은 관찰 내용과 기재요령 원문만 보내요. 공용 컴퓨터라면 다 쓴 뒤 [설정 · 백업]에서 지워 주세요.'))),
+      h('div.group-row', icon('guide', 'green'), h('div', h('b', '처음이라면 3분만'),
+        h('p', '어떤 내용은 쓰면 안 되는지부터 확인해요. ', h('a', { href:'#guide' }, '쉬운 기재 기준'), ' · ', h('a', { href:'#search' }, '원문 검색'), ' · ', h('a', { href:'#prefs' }, 'AI 연결하기'))))))));
 
   // 5. 바닥글
   root.appendChild(h('footer.foot', h('div.wrap',
-    h('div', h('b', '생활기록부 작성실'), h('p', '고덕중학교 교사용 학교생활기록부 작성 도우미. 기재요령 원문을 근거로 초안을 돕고, 최종 판단과 입력은 선생님이 합니다.')),
+    h('div', h('b', '생활기록부 작성실'), h('p', '고덕중학교 교사용 학교생활기록부 작성 도우미. 기재요령 원문을 근거로 초안을 돕고, 최종 판단과 입력은 선생님이 해요.')),
     h('div', h('b', '근거 자료'), h('p', '2026학년도 학교생활기록부 기재요령(중학교)'), h('p', '고덕중학교 학교생활기록부 연수자료 (2026.12.7.)')),
     h('div', h('b', '바로가기'), h('p', h('a', { href:'#guide' }, '쉬운 기재 기준')), h('p', h('a', { href:'#search' }, '원문 검색')), h('p', h('a', { href:'#prefs' }, '설정 · 백업'))),
-    h('p.fine', '입력한 학생 정보는 서버로 보내지 않고 이 컴퓨터 브라우저에만 저장됩니다.'))));
+    h('p.fine', '입력한 학생 정보는 서버로 보내지 않고 이 컴퓨터 브라우저에만 저장돼요.'))));
 }
 
 /* ════════ 설정 ════════ */
@@ -279,6 +309,7 @@ function start(){
   AI.initArtifact().then(() => pill());
   SGB.initDownloads();
   window.addEventListener('hashchange', () => render(false));
+  $$('[data-ico]').forEach(el => { el.innerHTML = svg(el.dataset.ico); });   // 정적 아이콘
   $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
   render(false);
 }

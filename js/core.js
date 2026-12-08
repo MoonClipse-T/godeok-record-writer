@@ -147,7 +147,13 @@ function toast(msg){
 }
 function modal(title, body, actions){
   const bg = h('div.modal-bg');
-  const close = () => bg.remove();
+  // 들어온 길로 나가기: 시트가 아래로 내려가며 사라짐 (움직임 줄이기 설정이면 바로 닫기)
+  const close = () => {
+    if(bg.classList.contains('closing')) return;
+    bg.classList.add('closing');
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(reduce) bg.remove(); else setTimeout(() => bg.remove(), 220);
+  };
   const box = h('div.modal', {role:'dialog','aria-modal':'true'}, h('h2', title), body,
     h('div.row.end', {style:{marginTop:'20px'}}, (actions||[{label:'닫기'}]).map(a =>
       h('button.btn' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : ''), {onclick: async () => { if(a.run){ const r = await a.run(); if(r === false) return; } close(); }}, a.label))));
