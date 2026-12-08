@@ -105,11 +105,12 @@ function assign(group, term){
     }
   }
   for(const row of rows){
-    row.common = row.parts.join(' ');
+    // 문장 끝마다 온점, 다음 문장 앞에 한 칸
+    row.common = SGB.joinSentences(row.parts);
     const own = ownText(group, row.student);
     row.own = own;
     const order = d.settings.ownFirst === false ? [row.common, own] : [own, row.common];
-    row.text = order.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    row.text = SGB.joinSentences(order);
     row.bytes = neisBytes(row.text);
     row.checks = Object.values(row.cells).filter(c => c.state === 'check').length;
   }

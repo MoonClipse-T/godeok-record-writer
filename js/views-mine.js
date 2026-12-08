@@ -1,4 +1,4 @@
-/* 내가 쓴 글 — 한눈에 보기 · 문장별로 고치기 · 지우기 · 낱말 찾아 바꾸기 · 맞춤법 검사 */
+/* 내가 쓴 글 — 한눈에 보기 · 통째로 고치기 · 지우기 · 낱말 찾아 바꾸기 · 맞춤법 검사 */
 (function(){
 'use strict';
 const { S, h, clear, toast, modal, confirmBox, copyText, neisBytes, highlight } = SGB;
@@ -7,21 +7,8 @@ const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
 
 let undo = null;   // { msg, restore, at } — 방금 한 일 되돌리기 (이 탭에서만)
 
-/* 문장 나누기: 마침표·물음표·느낌표 뒤 빈칸 기준. 줄바꿈은 기억해 둠 */
-function split(t){
-  const parts = String(t || '').split(/(?<=[.!?。])(\s+)/);
-  const out = [];
-  for(let i = 0; i < parts.length; i += 2){
-    const s = (parts[i] || '').trim(), sep = parts[i + 1] || '';
-    if(s) out.push({ t: s, br: /\n/.test(sep) });
-    else if(out.length && /\n/.test(sep)) out[out.length - 1].br = true;
-  }
-  return out;
-}
-function join(list){
-  const l = list.filter(s => s.t.trim());
-  return l.map((s, i) => s.t.trim() + (i < l.length - 1 ? (s.br ? '\n' : ' ') : '')).join('');
-}
+/* 문장 수 세기 (마침표·물음표·느낌표 기준) */
+const countSentences = t => String(t || '').split(/(?<=[.!?。])\s+/).filter(x => x.trim()).length;
 
 /* 쓴 글 모으기 */
 function collect(){
@@ -67,7 +54,7 @@ V.mine = function(root, params){
   const keep = p => SGB.setParams(p);
 
   root.appendChild(V.pageHead('모아 보기', '내가 쓴 글',
-    '영역마다 쓴 문장을 한눈에 보고, 문장 하나·낱말 하나씩 고치거나 지울 수 있어요. 여기서 고친 내용은 작성 화면에도 그대로 반영돼요.'));
+    '영역마다 쓴 글을 한눈에 보고, 고치거나 지울 수 있어요. 여기서 고친 내용은 ④ 한 명씩 쓰기에도 그대로 반영돼요.'));
 
   // 되돌리기 띠
   if(undo && Date.now() - undo.at < 10 * 60 * 1000){
@@ -140,16 +127,14 @@ V.mine = function(root, params){
   }
 
   /* ── 오른쪽: 고치기 창 */
-  let view = params.v === 'all' ? 'all' : 'sent';
   let stack = [];   // 이 글 안에서 되돌리기
   function drawEditor(){
     clear(editEl);
     if(!sel){
-      editEl.appendChild(h('div.mine-placeholder', h('b', '고칠 글을 골라 주세요'), '왼쪽 목록에서 글을 누르면 여기서 문장별로 고치고, 맞춤법을 검사하고, 지울 수 있어요.'));
+      editEl.appendChild(h('div.mine-placeholder', h('b', '고칠 글을 골라 주세요'), '왼쪽 목록에서 글을 누르면 여기서 고치고, 맞춤법을 검사하고, 지울 수 있어요.'));
       return;
     }
     const it = sel, dr = it.dr, A = window.AREAS[it.area];
-    let sents = split(dr.text);
     let tmr = null;
     const commit = (t, now) => {
       dr.text = t; dr.at = new Date().toISOString();
@@ -159,75 +144,38 @@ V.mine = function(root, params){
     };
     const snap = () => { stack.push(dr.text); if(stack.length > 50) stack.shift(); undoBtn.disabled = false; };
     const undoBtn = h('button.btn.sm', { disabled: !stack.length || undefined, onclick: () => {
-      if(!stack.length) return; commit(stack.pop(), true); sents = split(dr.text); drawBody(); undoBtn.disabled = !stack.length || undefined; } }, '되돌리기');
-    const viewBtns = [['sent', '문장별'], ['all', '통째로']].map(([k, l]) => h('button.btn.sm' + (view === k ? '.on' : ''), { 'aria-pressed': String(view === k), onclick: e => {
-      view = k; keep({ v: k }); sents = split(dr.text); drawBody();
-      viewBtns.forEach(b => { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); }); } }, l));
+      if(!stack.length) return; commit(stack.pop(), true); drawBody(); undoBtn.disabled = !stack.length || undefined; } }, '되돌리기');
     const body = h('div.mine-body');
     const meterBar = h('i'), meterTxt = h('div.meter-txt'), lintSum = h('div.mine-lint');
     function meter(){
       const b = neisBytes(dr.text), L = it.lim * 3, pct = L ? Math.min(100, b / L * 100) : 0;
       meterBar.style.width = pct + '%'; meterBar.className = b > L ? 'over' : pct > 90 ? 'near' : '';
-      clear(meterTxt).append(h('span', `${dr.text.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${split(dr.text).length}개`),
+      clear(meterTxt).append(h('span', `${dr.text.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${countSentences(dr.text)}개`),
         h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
       const ls = E.lint(dr.text, it.area, { limitChars: it.lim });
       SGB.add(clear(lintSum), [ls.length
         ? ls.map(x => h('div.lint-item', h('span.tag.' + x.level, x.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', x.hit), h('small', x.why))))
         : h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요.'))]);
     }
-    function grow(ta){ ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
-    function sentLint(box, t){
-      const ls = E.lint(t, it.area);
-      clear(box).append(...ls.map(x => h('span.sent-flag.' + x.level, { title: x.why }, x.level === 'stop' ? '입력 불가 · ' : '확인 · ', x.hit)));
-    }
     function drawBody(){
       clear(body);
-      if(view === 'all'){
-        const ta = h('textarea.result.mine-all', { value: dr.text, spellcheck:'true', lang:'ko' });
-        let before = null;
-        ta.addEventListener('focus', () => { before = dr.text; });
-        ta.addEventListener('blur', () => { if(before !== null && before !== dr.text){ stack.push(before); undoBtn.disabled = false; } before = null; });
-        ta.addEventListener('input', () => commit(ta.value));
-        body.appendChild(ta);
-        meter(); return;
-      }
-      const ol = h('ol.sent-list');
-      sents.forEach((s, i) => {
-        const ta = h('textarea.sent-ta', { rows: 1, value: s.t, spellcheck:'true', lang:'ko', 'aria-label': `${i + 1}번째 문장` });
-        const flags = h('div.sent-flags');
-        let before = null;
-        ta.addEventListener('focus', () => { before = dr.text; });
-        ta.addEventListener('blur', () => { if(before !== null && before !== dr.text){ stack.push(before); undoBtn.disabled = false; } before = null; });
-        ta.addEventListener('input', () => { s.t = ta.value.replace(/\n+/g, ' '); grow(ta); commit(join(sents)); sentLint(flags, s.t); });
-        ta.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); addAt(i + 1); } });
-        const move = (dir) => { const j = i + dir; if(j < 0 || j >= sents.length) return; snap(); [sents[i], sents[j]] = [sents[j], sents[i]]; commit(join(sents), true); drawBody(); const t = body.querySelectorAll('.sent-ta')[j]; if(t) t.focus(); };
-        ol.appendChild(h('li.sent-row',
-          h('span.sent-n', String(i + 1).padStart(2, '0')),
-          h('div.sent-main', ta, flags),
-          h('div.sent-act',
-            h('button.btn.ghost.sm', { title:'위로', 'aria-label':'위로 옮기기', disabled: i === 0 || undefined, onclick: () => move(-1) }, '↑'),
-            h('button.btn.ghost.sm', { title:'아래로', 'aria-label':'아래로 옮기기', disabled: i === sents.length - 1 || undefined, onclick: () => move(1) }, '↓'),
-            h('button.btn.ghost.sm.sent-del', { title:'이 문장 지우기', 'aria-label':'이 문장 지우기', onclick: () => { snap(); sents.splice(i, 1); commit(join(sents), true); drawBody(); toast('문장을 지웠어요. [되돌리기]로 살릴 수 있어요'); } }, '✕'))));
-        sentLint(flags, s.t);
-        setTimeout(() => grow(ta), 0);
-      });
-      body.appendChild(ol);
-      body.appendChild(h('button.btn.sm.sent-add', { onclick: () => addAt(sents.length) }, '+ 문장 추가'));
+      const ta = h('textarea.result.mine-all', { value: dr.text, spellcheck:'true', lang:'ko' });
+      let before = null;
+      ta.addEventListener('focus', () => { before = dr.text; });
+      ta.addEventListener('blur', () => { if(before !== null && before !== dr.text){ stack.push(before); undoBtn.disabled = false; } before = null; });
+      ta.addEventListener('input', () => commit(ta.value));
+      body.appendChild(ta);
       meter();
-    }
-    function addAt(i){
-      snap(); sents.splice(i, 0, { t: '', br: false }); drawBody();
-      const t = body.querySelectorAll('.sent-ta')[i]; if(t) t.focus();
     }
     const open = () => SGB.go('write-' + it.area, { t:'write', s: it.num === null ? '' : it.sid, subj: it.subj || undefined });
     editEl.appendChild(h('div.paper.mine-paper',
-      h('div.paper-head', h('span.sq.' + A.tint), h('b', `${who(it)} · ${A.name}${it.subj ? ' · ' + it.subj : ''}`), h('span.spacer'), undoBtn, viewBtns),
+      h('div.paper-head', h('span.sq.' + A.tint), h('b', `${who(it)} · ${A.name}${it.subj ? ' · ' + it.subj : ''}`), h('span.spacer'), undoBtn),
       body,
       h('div.meter', h('div.meter-bar', meterBar), meterTxt),
       h('div.mine-actions',
-        h('button.btn.primary.sm', { onclick: () => SP.open(() => dr.text, t => { snap(); commit(t, true); sents = split(t); drawBody(); }) }, '맞춤법 검사'),
+        h('button.btn.primary.sm', { onclick: () => SP.open(() => dr.text, t => { snap(); commit(t, true); drawBody(); }) }, '맞춤법 검사'),
         h('button.btn.sm', { onclick: () => copyText(dr.text) }, '복사'),
-        h('button.btn.sm', { onclick: open }, '작성 화면에서 열기'),
+        h('button.btn.sm', { onclick: open }, '④ 한 명씩 쓰기에서 열기'),
         h('span.spacer'),
         h('button.btn.sm.danger', { onclick: () => del(it) }, '이 글 지우기')),
       h('details.mine-check', h('summary', '자동 점검 결과'), lintSum)));
@@ -238,20 +186,26 @@ V.mine = function(root, params){
   function del(it){
     const bucket = d.drafts[it.area];
     const label = `${who(it)} · ${window.AREAS[it.area].name}${it.subj ? ' · ' + it.subj : ''}`;
+    const fromBank = !!(V.bankHas && V.bankHas(it.area, it.key));
     modal('이 글 지우기', h('div',
       h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글을 지워요.'),
       h('ul.must', h('li', h('b', '문장만 지우기'), ' — 완성 문장만 지우고, 작성 화면의 입력 칸 내용은 남겨요. 다시 AI로 쓸 수 있어요.'),
         h('li', h('b', '입력 칸까지 모두 지우기'), ' — 이 학생의 이 영역 기록을 통째로 지워요.')),
+      fromBank ? h('p', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 6px' } }, '③ 완성 문장에서 만든 글이에요. 지우면 다시 자동으로 채워지지 않아요. 다시 넣으려면 ④에서 [넣기]를 누르면 돼요.') : null,
       h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, '지운 뒤 화면 위쪽의 [되돌리기]로 바로 살릴 수 있어요.')),
       [{ label:'취소' },
        { label:'문장만 지우기', run: () => {
-          const old = { text: it.dr.text, checks: it.dr.checks, notes: it.dr.notes };
-          it.dr.text = ''; it.dr.checks = {}; it.dr.notes = ''; S.save();
+          const old = { text: it.dr.text, checks: it.dr.checks, notes: it.dr.notes, bankOff: it.dr.bankOff };
+          it.dr.text = ''; it.dr.checks = {}; it.dr.notes = '';
+          if(fromBank) it.dr.bankOff = true;      // ②의 문장이 다시 채워지지 않게
+          S.save();
           undo = { msg:`${label}의 문장을 지웠어요.`, at: Date.now(), restore: () => Object.assign(it.dr, old) };
           keep({ sel: '' }); V.rerender(true); } },
        { label:'입력 칸까지 모두 지우기', danger: true, run: () => {
           const old = JSON.parse(JSON.stringify(it.dr));
-          delete bucket[it.key]; S.save();
+          if(fromBank) bucket[it.key] = Object.assign(V.bankBlank(), { bankOff: true, who: it.dr.who });   // 지웠다는 표시만 남김
+          else delete bucket[it.key];
+          S.save();
           undo = { msg:`${label}의 기록을 모두 지웠어요.`, at: Date.now(), restore: () => { (d.drafts[it.area] = d.drafts[it.area] || {})[it.key] = old; } };
           keep({ sel: '' }); V.rerender(true); } }]);
   }

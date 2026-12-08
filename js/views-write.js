@@ -76,9 +76,49 @@ V.write = function(root, params){
         : students.map(opt)),
     h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].sid }) }, '← 이전'),
     h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].sid }) }, '다음 →'),
+    h('button.btn.sm', { onclick: () => addPeople() }, '+ 학생 추가'),
     h('span.spacer'),
     h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, dr.at ? '저장됨 · ' + new Date(dr.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '입력하면 자동 저장돼요'));
   root.appendChild(bar);
+
+  /* 학생 추가: 반 번호 이름(학번)으로 ④에 바로 넣기 */
+  function addPeople(){
+    const home = d.settings.cls === undefined || d.settings.cls === null ? '' : String(d.settings.cls);
+    const box = SGB.peopleBox({ rows: 5, placeholder: bankArea ? '한 줄에 한 명씩: 반 번호 이름 (학번도 돼요)\n예)\n9 4 김○○\n10904 이○○' : '한 줄에 한 명씩: 번호 이름\n예)\n4 김○○\n12 이○○' });
+    const note = bankArea
+      ? `우리 반${home ? `(${home}반)` : ''} 학생은 번호와 이름만, 다른 반 학생은 반 번호 이름(또는 학번 이름)으로 적어 주세요. 엑셀에서 반·번호·이름 열을 그대로 복사해도 돼요.`
+      : `${A.name}은 우리 반 학생만 써요. 번호 이름으로 적으면 명렬표에도 함께 들어가요.`;
+    modal('학생 추가', h('div', h('p', { style:{ margin:'0 0 10px', fontSize:'13.5px', color:'var(--slate)' } }, note), box.el), [{ label:'취소' }, { label:'추가', primary: true, run: () => {
+      const list = box.get().list;
+      if(!list.length){ toast('읽은 학생이 없어요. 한 줄에 한 명씩 적어 주세요'); return false; }
+      const isHome = x => x.cls === '' || String(x.cls) === home;
+      const added = [];
+      let first = null, skip = 0, other = 0;
+      for(const x of list){
+        if(isHome(x) && d.students.some(s => s.num === x.num)){ skip++; if(!first) first = String(x.num); continue; }
+        if(bankArea){
+          // 세특·동아리·행특: 명렬표는 그대로 두고 이 영역에만 학생을 올려요 (열쇠 "반-번호")
+          const cls = x.cls === '' ? home : String(x.cls);
+          const sid = `${cls || 0}-${x.num}`;
+          const k = area === 'seteuk' ? `${sid}|${subject}` : sid;
+          const who = { cls, num: x.num, name: x.name };
+          if(bucket[k] || (V.bankPeople ? V.bankPeople(area, subject) : []).some(p => p.sid === sid)){ skip++; if(bucket[k] && !bucket[k].who) bucket[k].who = who; if(!first) first = sid; continue; }
+          bucket[k] = Object.assign(V.bankBlank ? V.bankBlank() : { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' }, { who });
+          added.push(x); if(!first) first = sid;
+        }else{
+          if(!isHome(x)){ other++; continue; }
+          d.students.push({ num: x.num, name: x.name, per:{}, memo:'' });
+          added.push(x); if(!first) first = String(x.num);
+        }
+      }
+      d.students.sort((p, q) => p.num - q.num);
+      S.save();
+      if(!added.length){ toast(other ? `${A.name}은 우리 반 학생만 넣을 수 있어요` : '이미 있는 학생이에요'); if(first) nav({ s: first }); return; }
+      toast(`${added.length}명 추가했어요${skip ? ` · 이미 있던 ${skip}명은 그대로` : ''}${other ? ` · 다른 반 ${other}명은 뺐어요` : ''}`);
+      nav({ s: first });
+    } }]);
+    setTimeout(() => box.ta.focus(), 30);
+  }
   if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p',
     bankArea ? ['[② 학생별 고르기]에 학생 명단(반 번호 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
       h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →'), ' · ', h('a', { href:'#class' }, '명렬표 올리기 →')]
@@ -154,7 +194,7 @@ V.write = function(root, params){
     h('div.paper-act', genBtn, h('button.btn', { onclick: () => doCopy() }, '복사')),
     h('div.paper-tools',
       h('button', { onclick: () => SGB_SPELL.open(() => ta.value, t => { ta.value = t; dr.text = t; save(); refresh(); }) }, '맞춤법 검사'),
-      h('button', { onclick: () => { SGB.go('mine', { a: area, sel: area + '§' + key }); } }, '문장별로 고치기'),
+      h('button', { onclick: () => { SGB.go('mine', { a: area, sel: area + '§' + key }); } }, '내가 쓴 글에서 보기'),
       h('button', { onclick: () => showPrompt() }, 'AI에게 보내는 내용')),
     h('div.paper-sec', h('div.paper-sec-h', h('b', 'AI에게 고쳐 달라고 하기')),
       h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
@@ -181,7 +221,7 @@ V.write = function(root, params){
       h('p', '활동마다 표현을 여러 개 만들어 두고 학생마다 다르게 고르는 '), h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'items', subj: subject || undefined }); } }, '① 활동과 표현 →'));
     const texts = [];
     got.forEach(g => { if(!texts.includes(g.text)) texts.push(g.text); });
-    const full = texts.join(' ');
+    const full = SGB.joinSentences(texts);
     const fix = h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + area, { t:'students', set: got[0].set.id, g: got[0].group.id, subj: subject || undefined }) }, '② 학생별 고르기에서 고치기');
     const head = h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), got.map(g => h('span.tag.gray', V.bankSetLabel(g.set))), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(full) / 3)}자`));
     if(String(dr.text || '') === full) return h('div.card.bank-card', h('div.bank-got', head,
@@ -189,14 +229,14 @@ V.write = function(root, params){
       h('div.row', fix)));
     return h('div.card.bank-card', h('div.bank-got', head,
       h('p', full),
-      h('p.bank-in', String(dr.text || '').trim() ? '완성 문장 칸의 글을 직접 고쳐서, ②의 문장으로 자동으로 바뀌지 않아요.' : ''),
+      h('p.bank-in', dr.bankOff && !String(dr.text || '').trim() ? '완성 문장 칸의 글을 지워서 자동으로 다시 채우지 않아요. 다시 쓰려면 아래 [완성 문장에 넣기]를 눌러 주세요.' : String(dr.text || '').trim() ? '완성 문장 칸의 글을 직접 고쳐서, ②의 문장으로 자동으로 바뀌지 않아요.' : ''),
       h('div.row', { style:{ gap:'8px' } },
         h('button.btn.sm.dark', { onclick: () => {
           const cur = ta.value.trim();
-          const put = (t, follow) => { ta.value = t; dr.text = t; if(follow) dr.fromBank = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); V.rerender(true); };
+          const put = (t, follow) => { ta.value = t; dr.text = t; delete dr.bankOff; if(follow) dr.fromBank = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); V.rerender(true); };
           if(!cur) return put(full, true);
           modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '②의 문장으로 바꿀까요, 지금 글 뒤에 붙일까요? 바꾸면 다시 ②와 함께 바뀌어요.'),
-            [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(cur + ' ' + full, false) }, { label:'바꾸기', primary: true, run: () => put(full, true) }]);
+            [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(SGB.joinSentences([cur, full]), false) }, { label:'바꾸기', primary: true, run: () => put(full, true) }]);
         } }, '완성 문장에 넣기'),
         fix)));
   }
@@ -232,7 +272,7 @@ V.write = function(root, params){
     else for(const it of items) lintBox.appendChild(h('div.lint-item', h('span.tag.' + it.level, it.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', it.hit), h('small', it.why))));
   };
   let tmr;
-  ta.addEventListener('input', () => { dr.text = ta.value; clearTimeout(tmr); tmr = setTimeout(() => { save(); refresh(); }, 250); });
+  ta.addEventListener('input', () => { dr.text = ta.value; if(!ta.value.trim() && dr.fromBank) dr.bankOff = true; clearTimeout(tmr); tmr = setTimeout(() => { save(); refresh(); }, 250); });
   refresh();
   renderNotes();
 

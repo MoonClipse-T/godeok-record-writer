@@ -242,6 +242,24 @@ function endsNominal(sentence){
   return /(임|음|함|됨|봄|짐|김|림|움|줌|춤|함께)$/.test(s) || /(보임|드러남|돋보임)$/.test(s);
 }
 
+/* 문장 잇기: 문장 끝에는 반드시 온점, 다음 문장 앞에는 띄어쓰기 한 칸
+   - 끝이 . ! ? 가 아니면 온점을 붙여요 (끝에 남은 쉼표·가운뎃점은 떼고)
+   - "함.모둠"처럼 붙어 있으면 "함. 모둠"으로 (3.5 같은 숫자는 그대로) */
+function endDot(t){
+  t = String(t || '').replace(/\s+/g, ' ').trim();
+  if(!t) return '';
+  if(/[.!?。…]["'”’)\]]*$/.test(t)) return t;
+  return t.replace(/[\s,;:·、]+$/, '') + '.';
+}
+function tidySentences(t){
+  return String(t || '').replace(/\s+/g, ' ')
+    .replace(/\s+([.,!?])/g, '$1')                                   // 온점 앞 띄어쓰기 없애기
+    .replace(/([.!?])(?=[가-힣A-Za-z(“‘])/g, '$1 ')                   // 온점 뒤 한 칸 (닫는 따옴표 앞은 그대로)
+    .replace(/\.{2,}(?!\.)/g, m => m.length === 3 ? m : '.')         // 겹친 온점 (… 는 그대로)
+    .trim();
+}
+function joinSentences(list){ return tidySentences(list.map(endDot).filter(Boolean).join(' ')); }
+
 /* 분량 고르기: 자주 쓰는 길이 버튼 + 글자 수 직접 입력 칸 (모든 화면 공통)
    o: { presets:[[값, '이름'], …], value, min, max, step, onChange(v) } → 요소 (el.set(v)로 바깥에서 값 바꾸기) */
 function lenPick(o){
@@ -319,5 +337,5 @@ function peopleBox(o){
 }
 
 window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
-  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal, lenPick, parsePeople, peopleBox };
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal, lenPick, parsePeople, peopleBox, endDot, tidySentences, joinSentences };
 })();

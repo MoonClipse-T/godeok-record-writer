@@ -33,7 +33,7 @@ function go(p){
 /* ── 문장 조립: 앞쪽 개인 → (활동 표현 → 추가기록) × n → 뒤쪽 개인 */
 function parts(st, stu){
   const out = [];
-  const push = (t, own) => { t = String(t || '').trim(); if(t) out.push({ t, own }); };
+  const push = (t, own) => { t = SGB.tidySentences(SGB.endDot(t)); if(t) out.push({ t, own }); };   // 조각마다 끝에 온점
   push(stu.pre, true);
   for(const it of st.items){
     const p = (stu.picks || {})[it.id] || {};
@@ -44,7 +44,7 @@ function parts(st, stu){
   push(stu.post, true);
   return out;
 }
-const compose = (st, stu) => parts(st, stu).map(x => x.t).join(' ').replace(/\s+/g, ' ').trim();
+const compose = (st, stu) => SGB.joinSentences(parts(st, stu).map(x => x.t));
 
 /* ── 두 문장이 얼마나 비슷한가 (글자 두 개씩 겹치는 비율) */
 function sim(a, b){
@@ -578,12 +578,12 @@ V.bank = function(root, params){
     const rows = grp.students.map(s => {
       const t = compose(st, s), key = draftKey(st, s), e = all.get(st.area + '§' + key), dr = bucket[key];
       const cur = dr ? String(dr.text || '') : '';
-      const state = !t ? '' : cur && e && cur === e.text ? 'in' : cur.trim() ? 'edited' : '';
+      const state = !t ? '' : dr && dr.bankOff ? 'off' : cur && e && cur === e.text ? 'in' : cur.trim() ? 'edited' : '';
       return { s, t, b: neisBytes(t), key, full: e ? e.text : t, state };
     });
     const dm = dupMap(st, grp);
     const done = rows.filter(r => r.t).length, over = rows.filter(r => r.b > LIM * 3).length;
-    const edited = rows.filter(r => r.state === 'edited');
+    const edited = rows.filter(r => r.state === 'edited' || r.state === 'off');
     const stat = (v, l, c) => h('div.card.stat-card', h('div.stat', h('b', { style: c ? { color: c } : null }, v), h('span', l)));
     root.appendChild(h('div.grid.g4', { style:{ marginBottom:'18px' } },
       stat(grp.students.length, '학생'), stat(done, '문장이 생긴 학생'),
@@ -593,7 +593,7 @@ V.bank = function(root, params){
       h('b', '여기 문장은 ④ 한 명씩 쓰기와 [내가 쓴 글]에 자동으로 들어가요. '),
       '②에서 표현을 바꾸면 함께 바뀌어요. ④에서 선생님이 직접 고친 학생은 고친 글을 그대로 둬요.'))));
     root.appendChild(h('div.bank-tools',
-      edited.length ? h('button.btn.primary.sm', { onclick: () => overwrite(edited) }, `④에서 고친 ${edited.length}명도 이 문장으로…`) : null,
+      edited.length ? h('button.btn.primary.sm', { onclick: () => overwrite(edited) }, `④에서 고치거나 지운 ${edited.length}명도 이 문장으로…`) : null,
       h('button.btn.sm', { onclick: () => copyText(rows.map(r => [r.s.cls, r.s.num, r.s.name, r.t].join('\t')).join('\n')) }, '표 전체 복사 (엑셀에 붙여넣기)'),
       h('button.btn.sm', { onclick: () => exportCsv(rows) }, '엑셀용 내려받기'),
       h('span.spacer'),
@@ -611,7 +611,7 @@ V.bank = function(root, params){
             r.full !== r.t && r.t ? h('div.res-flags', h('span.tag.gray', { title: r.full }, '다른 묶음 문장과 이어져 ④에 들어가요')) : null,
             same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(who).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
           h('td.len' + (r.b > LIM * 3 ? '.over' : ''), r.t ? `${Math.ceil(r.b / 3)}/${LIM}자` : ''),
-          h('td.state', r.state === 'in' ? h('span.tag.ok', '들어감') : r.state === 'edited' ? h('span.tag.check', { title:'④에서 선생님이 고친 글이 있어서 그대로 뒀어요' }, '④에서 고침') : ''),
+          h('td.state', r.state === 'in' ? h('span.tag.ok', '들어감') : r.state === 'edited' ? h('span.tag.check', { title:'④에서 선생님이 고친 글이 있어서 그대로 뒀어요' }, '④에서 고침') : r.state === 'off' ? h('span.tag.gray', { title:'④나 [내가 쓴 글]에서 지워서 넣지 않아요' }, '지움') : ''),
           h('td.acts', r.t ? h('button.btn.sm', { onclick: () => copyText(r.t) }, '복사') : null,
             h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + st.area, { t:'write', s: sidOf(r.s), subj: st.subj || undefined }) }, '④ 열기')));
       })))));
@@ -621,16 +621,17 @@ V.bank = function(root, params){
     const bucket = S.d.drafts[st.area] = S.d.drafts[st.area] || {};
     let how = 'replace';
     const seg = h('div.seg', [['replace', '이 문장으로 바꾸기'], ['append', '고친 글 뒤에 붙이기']].map(([k, l]) => h('button' + (k === how ? '.on' : ''), { onclick: e => { how = k; Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
-    modal(`④에서 고친 ${rows.length}명`, h('div',
-      h('p', { style:{ marginTop:0, color:'var(--slate)' } }, '이 학생들은 ④ 한 명씩 쓰기에서 선생님이 글을 고쳐서 자동으로 바꾸지 않았어요.'),
+    modal(`④에서 고치거나 지운 ${rows.length}명`, h('div',
+      h('p', { style:{ marginTop:0, color:'var(--slate)' } }, '이 학생들은 ④ 한 명씩 쓰기에서 선생님이 글을 고치거나 지워서 자동으로 바꾸지 않았어요.'),
       h('p', { style:{ fontSize:'13.5px' } }, rows.map(r => `${who(r.s)} ${r.s.name}`).join(', ')),
       seg),
       [{ label:'취소' }, { label:'넣기', primary: true, run: () => {
         const at = new Date().toISOString();
         for(const r of rows){
           const dr = bucket[r.key] = bucket[r.key] || blankDraft();
+          delete dr.bankOff;
           if(how === 'replace'){ dr.text = r.full; dr.fromBank = r.full; }
-          else dr.text = (String(dr.text || '').trim() + ' ' + r.full).trim();
+          else dr.text = SGB.joinSentences([dr.text, r.full]);
           dr.at = at; dr.checks = {};
         }
         S.save(); toast(`${rows.length}명의 ④ 완성 문장에 넣었어요`); V.rerender(true);
@@ -676,7 +677,7 @@ function bankTexts(){
     const t = compose(st, s);
     if(t && !e.parts.includes(t)) e.parts.push(t);
   }
-  for(const e of m.values()) e.text = e.parts.join(' ');
+  for(const e of m.values()) e.text = SGB.joinSentences(e.parts);
   return m;
 }
 V.bankSync = function(){
@@ -686,6 +687,7 @@ V.bankSync = function(){
     let dr = b[e.key];
     if(!dr){ if(!e.text) continue; dr = b[e.key] = blankDraft(); n++; }
     if(e.who && JSON.stringify(dr.who) !== JSON.stringify(e.who)){ dr.who = e.who; n++; }
+    if(dr.bankOff) continue;   // ④나 [내가 쓴 글]에서 지운 글은 다시 채우지 않아요
     const cur = String(dr.text || '');
     if(e.text && cur === e.text && dr.fromBank !== e.text){ dr.fromBank = e.text; n++; }   // 예전에 [보내기]로 넣은 그대로인 글도 ②를 따라가게
     const untouched = !cur.trim() || cur === dr.fromBank;
@@ -721,6 +723,9 @@ V.bankPeople = function(area, subj){
   return [...out.values()];
 };
 V.bankSid = sidOf;
+/* 이 글이 ②에서 오는 글인지 (지울 때 다시 채워지지 않게 표시하려고) */
+V.bankHas = (area, key) => { const e = bankTexts().get(area + '§' + key); return !!(e && e.text); };
+V.bankBlank = blankDraft;
 V.bankSetLabel = setLabel;
 V.bankSets = (area, subj) => setsOf(area).filter(s => area !== 'seteuk' || !subj || s.subj === subj);
 V.bankReadForm = readForm;
