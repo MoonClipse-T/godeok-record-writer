@@ -165,14 +165,14 @@ V.mine = function(root, params){
       clear(meterTxt).append(h('span', `${dr.text.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${split(dr.text).length}개`),
         h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
       const ls = E.lint(dr.text, it.area, { limitChars: it.lim });
-      clear(lintSum).append(ls.length
+      SGB.add(clear(lintSum), [ls.length
         ? ls.map(x => h('div.lint-item', h('span.tag.' + x.level, x.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', x.hit), h('small', x.why))))
-        : h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요.')));
+        : h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요.'))]);
     }
     function grow(ta){ ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
     function sentLint(box, t){
       const ls = E.lint(t, it.area);
-      clear(box).append(ls.map(x => h('span.sent-flag.' + x.level, { title: x.why }, x.level === 'stop' ? '입력 불가 · ' : '확인 · ', x.hit)));
+      clear(box).append(...ls.map(x => h('span.sent-flag.' + x.level, { title: x.why }, x.level === 'stop' ? '입력 불가 · ' : '확인 · ', x.hit)));
     }
     function drawBody(){
       clear(body);

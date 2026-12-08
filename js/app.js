@@ -232,7 +232,8 @@ function settings(root){
   };
 
   root.appendChild(h('div.card',
-    h('h2', 'AI 연결'),
+    h('div.row', { style:{ alignItems:'baseline' } }, h('h2', 'AI 연결'), h('span.spacer'),
+      h('button.btn.ghost.sm', { onclick: () => welcome() }, '처음 안내 다시 보기')),
     h('p.sub', '지금: ', h('b', AI.modeLabel())),
     h('div', modes.map(([k, l, sub]) => h('label', { style:{ display:'flex', gap:'12px', padding:'12px 0', borderTop:'1px solid var(--hair)', cursor:'pointer' } },
       h('input', { type:'radio', name:'aimode', checked: ai.mode === k, onchange: () => { ai.mode = k; S.save(); V.rerender(); } }),
@@ -320,10 +321,114 @@ function settings(root){
     '근거 자료: 2026학년도 학교생활기록부 기재요령(중학교), 고덕중학교 교직원 연수 자료(2026. 12. 7.) 21~39쪽. PDF 읽기: pdf.js (Apache-2.0). 이 도구는 작성 보조 도구이며, 최종 책임과 판단은 입력하는 교사에게 있어요.'));
 }
 
+/* ════════ 처음 안내 창: 구독에 따라 AI 연결 방법 안내 (기본 추천: Gemini 무료 API 키) ════════ */
+const WELCOME_KEY = 'sgb-welcome';   // 'never' 또는 하루 안 보기 날짜(YYYY-MM-DD)
+const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+function welcomeWanted(){
+  let v = ''; try{ v = localStorage.getItem(WELCOME_KEY) || ''; }catch(e){}
+  if(v === 'never' || v === today()) return false;
+  const m = AI.mode();
+  return !(m === 'api' || m === 'artifact');   // 이미 바로 연결돼 있으면 띄우지 않음
+}
+function setWelcome(v){ try{ if(v) localStorage.setItem(WELCOME_KEY, v); else localStorage.removeItem(WELCOME_KEY); }catch(e){} }
+
+function welcome(){
+  const ai = S.d.settings.ai, G = AI.PROVIDERS.gemini;
+  const inClaude = AI.claudeHere() === 'yes';
+  const choices = [
+    ['none', '구독 안 함', '추천 · 무료'],
+    ['chatgpt', 'ChatGPT 유료', 'Plus · Pro'],
+    ['gemini', 'Gemini 유료', 'Google AI Pro'],
+    ['claude', 'Claude 유료', 'Pro · Max']];
+  let pick = 'none';
+  const panel = h('div.welcome-panel');
+  const tiles = h('div.welcome-choices', { role:'radiogroup', 'aria-label':'지금 쓰는 AI 구독' });
+  const drawTiles = () => clear(tiles).append(...choices.map(([k, t, s]) => h('button.welcome-choice' + (k === pick ? '.on' : ''), {
+    type:'button', role:'radio', 'aria-checked': String(k === pick), onclick: () => { pick = k; drawTiles(); drawPanel(); } }, h('b', t), h('small', s))));
+
+  // Gemini 키 넣기 (구독 안 함 · Gemini 유료 공통)
+  function geminiBox(lead){
+    const keyIn = h('input', { type:'password', placeholder: G.keyHint, autocomplete:'off', spellcheck:'false', value: KEYSTORE.get('gemini') });
+    const rem = h('input', { type:'checkbox', checked: true });
+    const status = h('div.welcome-status');
+    const btn = h('button.btn.primary', { onclick: async () => {
+      const key = keyIn.value.trim();
+      if(!key){ toast('키를 붙여넣어 주세요'); keyIn.focus(); return; }
+      KEYSTORE.set(key, rem.checked, 'gemini'); ai.remember = rem.checked; ai.provider = 'gemini'; ai.mode = 'api'; S.save();
+      btn.disabled = true; clear(btn).append(h('span.spin'), ' 연결 확인 중…');
+      status.className = 'welcome-status'; status.textContent = 'Gemini에 시험 문장을 보내는 중이에요…';
+      try{
+        await AI.test('gemini', key);
+        status.className = 'welcome-status ok'; status.textContent = '연결됐어요! 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 Gemini가 바로 써 줘요.';
+        setWelcome('never'); pill(); if(location.hash === '#prefs') render(true);
+      }catch(err){
+        if(err.kind === 'key') KEYSTORE.set('', false, 'gemini');
+        status.className = 'welcome-status err'; status.textContent = err.message + (err.kind === 'key' ? ' (저장하지 않았어요)' : '');
+        pill();
+      }finally{ btn.disabled = false; clear(btn).append('저장하고 연결 시험'); }
+    } }, '저장하고 연결 시험');
+    return h('div',
+      lead ? h('p.welcome-lead', lead) : null,
+      h('ol.steps', G.steps.map(t => h('li', h('div', t)))),
+      h('div.row', { style:{ margin:'14px 0 16px' } }, h('a.btn', { href: G.keyUrl, target:'_blank', rel:'noopener' }, 'Google AI Studio에서 키 만들기 ↗')),
+      h('label.f', { style:{ marginBottom:'8px' } }, h('div.lab', h('b', 'Gemini API 키'), h('span.ask', G.keyHint + ' · 만든 키를 여기에 붙여넣어요')), keyIn),
+      h('label.welcome-rem', rem, '이 컴퓨터에 기억하기 (학교 공용 컴퓨터라면 끄세요)'),
+      h('div.row', { style:{ marginTop:'12px' } }, btn), status,
+      h('p.welcome-note', '카드 등록 없이 무료 사용량 안에서 써요. 무료 사용분은 Google이 서비스 개선에 쓸 수 있어서, 학생 이름은 자동으로 ○○으로 가려 보내요.'));
+  }
+  function useCopy(app, label){
+    ai.mode = 'copy'; ai.app = app; S.save(); pill(); setWelcome('never');
+    toast(`${label} 붙여넣기 방식으로 정했어요`);
+  }
+  function drawPanel(){
+    clear(panel);
+    if(pick === 'none') panel.appendChild(geminiBox('Google Gemini 무료 API 키를 만들어 넣어 두면, 복사·붙여넣기 없이 사이트에서 바로 초안을 받아요. 3분이면 돼요.'));
+    else if(pick === 'gemini') panel.appendChild(geminiBox('Gemini 유료 구독(Google AI Pro)도 API와는 따로예요. 하지만 같은 구글 계정으로 무료 API 키를 바로 만들 수 있어요. 아래대로 만들어 넣으면 사이트에서 바로 써요.'));
+    else if(pick === 'chatgpt') panel.appendChild(h('div',
+      h('p.welcome-lead', 'ChatGPT 유료 구독(Plus)은 chatgpt.com 안에서만 쓸 수 있어서, 다른 사이트에 바로 연결할 수 없어요. 구독과 API는 따로 결제해야 하거든요.'),
+      h('div.welcome-way',
+        h('b', '방법 1 · ChatGPT에 붙여넣어 쓰기 (추가 비용 없음)'),
+        h('p', '[AI로 초안 쓰기]를 누르면 프롬프트가 복사되고 ChatGPT가 열려요. 붙여넣어 받은 답을 다시 사이트에 붙여넣으면 돼요.'),
+        h('button.btn.dark.sm', { onclick: e => { useCopy('chatgpt', 'ChatGPT'); e.currentTarget.textContent = '정했어요 ✓'; } }, 'ChatGPT 붙여넣기로 쓰기')),
+      h('div.welcome-way',
+        h('b', '방법 2 · 무료 Gemini 키 함께 쓰기 (복붙 없이)'),
+        h('p', '복사·붙여넣기가 번거로우면, 무료 Gemini 키를 하나 만들어 두세요. ChatGPT 구독은 그대로 두고 이 사이트에서만 Gemini가 써 줘요.'),
+        h('button.btn.sm', { onclick: () => { pick = 'none'; drawTiles(); drawPanel(); } }, 'Gemini 무료 키 안내 보기'))));
+    else if(pick === 'claude') panel.appendChild(inClaude
+      ? h('div', h('p.welcome-lead', '지금 Claude 버전으로 열어서 키 없이 Claude가 바로 연결돼요. 따로 할 일이 없어요.'),
+          h('button.btn.dark.sm', { onclick: () => { ai.mode = 'artifact'; S.save(); pill(); setWelcome('never'); toast('Claude 바로 연결로 정했어요'); } }, '이대로 Claude로 쓰기'))
+      : h('div',
+          h('p.welcome-lead', 'Claude 유료 구독은 claude.ai 안에서 열 때만 이 사이트에 바로 연결돼요.'),
+          h('div.welcome-way',
+            h('b', '방법 1 · Claude 버전으로 열기 (키 없이 바로 연결)'),
+            h('p', '저장 공간이 따로라서, 여기서 쓰던 내용은 [설정 · 백업]의 백업 파일로 옮겨요.'),
+            h('a.btn.dark.sm', { href: CLAUDE_URL, target:'_blank', rel:'noopener' }, 'Claude 버전 열기 ↗')),
+          h('div.welcome-way',
+            h('b', '방법 2 · 이 주소에서 Claude에 붙여넣어 쓰기'),
+            h('p', '프롬프트를 복사해 Claude 앱에 붙여넣고, 답을 다시 붙여넣어요.'),
+            h('button.btn.sm', { onclick: e => { useCopy('claude', 'Claude'); e.currentTarget.textContent = '정했어요 ✓'; } }, 'Claude 붙여넣기로 쓰기'))));
+  }
+  drawTiles(); drawPanel();
+  let mo = null;
+  mo = modal('AI 연결, 이렇게 하면 가장 편해요', h('div.welcome',
+    h('p.welcome-intro', h('span.tag.ok', '추천'), ' 대부분은 ', h('b', 'Google Gemini 무료 API 키'), '면 충분해요. 한 번 넣어 두면 [AI로 초안 쓰기]를 누를 때 사이트 안에서 바로 써 줘요.'),
+    h('p.welcome-q', '지금 쓰고 있는 AI 구독이 있나요?'),
+    tiles, panel,
+    h('p.welcome-note', '나중에 바꾸려면 ', h('a', { href:'#prefs', onclick: () => mo && mo.close() }, '설정 · 백업'), '의 [AI 연결]에서 언제든 고칠 수 있어요. 이 안내는 설정에서 다시 볼 수 있어요.')),
+    [{ label:'다시 보지 않기', quiet: true, run: () => setWelcome('never') },
+     { label:'오늘 하루 안 보기', quiet: true, run: () => setWelcome(today()) },
+     { spacer: true },
+     { label:'닫기', primary: true }]);
+}
+V.welcome = welcome;
+
 /* ── 시작 */
 function start(){
   S.load(); seed();
-  AI.initArtifact().then(() => { pill(); if(location.hash === '#prefs') render(true); });
+  AI.initArtifact().then(() => {
+    pill(); if(location.hash === '#prefs') render(true);
+    if(welcomeWanted()) setTimeout(welcome, 400);   // 화면이 먼저 뜬 뒤 안내 창
+  });
   SGB.initDownloads();
   window.addEventListener('hashchange', () => render(false));
   $$('[data-ico]').forEach(el => { el.innerHTML = svg(el.dataset.ico); });   // 정적 아이콘

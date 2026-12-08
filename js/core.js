@@ -155,8 +155,9 @@ function modal(title, body, actions){
     if(reduce) bg.remove(); else setTimeout(() => bg.remove(), 220);
   };
   const box = h('div.modal', {role:'dialog','aria-modal':'true'}, h('h2', title), body,
-    h('div.row.end', {style:{marginTop:'20px'}}, (actions||[{label:'닫기'}]).map(a =>
-      h('button.btn' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : ''), {onclick: async () => { if(a.run){ const r = await a.run(); if(r === false) return; } close(); }}, a.label))));
+    h('div.row.end.modal-foot', {style:{marginTop:'20px'}}, (actions||[{label:'닫기'}]).map(a =>
+      a.spacer ? h('span.spacer') :
+      h('button.btn' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : '') + (a.quiet ? '.quiet' : ''), {onclick: async () => { if(a.run){ const r = await a.run(); if(r === false) return; } close(); }}, a.label))));
   bg.appendChild(box);
   bg.addEventListener('click', e => { if(e.target === bg) close(); });
   document.addEventListener('keydown', function esc(e){ if(e.key === 'Escape'){ close(); document.removeEventListener('keydown', esc); } });
