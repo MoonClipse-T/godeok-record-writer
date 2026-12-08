@@ -720,3 +720,26 @@ p.own-prev{margin:0;padding:14px;font-size:14.5px;line-height:1.85}
 }
 @media (prefers-contrast:more){.card,.area,.paper,.act,.tbl-wrap{border-color:#000}}
 @media print{.shell,.side,.topbar,.btn{display:none!important}.page{padding:0}}
+
+/* ── 학생 명단 붙여넣기 미리보기 · 학생 정보 고치기 */
+.ppl-box textarea{font-variant-numeric:tabular-nums}
+.ppl-prev:empty{display:none}
+.ppl-prev{margin-top:10px;border:1px solid var(--hair);border-top:2px solid var(--ink);background:var(--canvas)}
+.ppl-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 12px;font-size:13px;border-bottom:1px solid var(--hair)}
+.ppl-h b{color:var(--ink)}
+.ppl-warn{font-size:12.5px;color:var(--d-peach, #9a4a2a)}
+.ppl-tbl{max-height:200px;overflow:auto}
+.ppl-tbl table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.ppl-tbl th{position:sticky;top:0;background:var(--surface-soft);text-align:left;font-weight:600;color:var(--slate);padding:6px 12px;border-bottom:1px solid var(--hair)}
+.ppl-tbl td{padding:5px 12px;border-bottom:1px solid var(--hair);color:var(--charcoal)}
+.ppl-tbl th:nth-child(-n+2),.ppl-tbl td:nth-child(-n+2){width:64px}
+.ppl-bad{margin:0;padding:8px 12px;font-size:12.5px;color:var(--steel)}
+.ppl-bad q{margin-right:8px;color:var(--err)}
+.own-id{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid var(--hair)}
+.own-id label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--steel)}
+.own-id input{width:76px}
+.own-id label.grow{flex:1;min-width:120px}
+.own-id label.grow input{width:100%}
+.bank-in{font-size:13px;line-height:1.7;color:var(--slate);margin:8px 0 10px}
+.bank-in:empty{display:none}
+.result-tbl td.state{white-space:nowrap}

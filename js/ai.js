@@ -86,7 +86,10 @@ function modeLabel(m){
 /* 학생 이름 가리기 */
 function mask(t){
   let s = String(t || '');
-  const names = (S.d.students || []).map(x => x.name).filter(n => n && n.length >= 2).sort((a, b) => b.length - a.length);
+  // 우리 반 명렬표 + ②에 넣은 다른 반 학생 이름까지 모두 가려요
+  const all = (S.d.students || []).map(x => x.name);
+  for(const st of ((S.d.bank || {}).sets || [])) for(const g of st.groups || []) for(const x of g.students || []) all.push(x.name);
+  const names = [...new Set(all)].filter(n => n && n.length >= 2).sort((a, b) => b.length - a.length);
   for(const n of names) s = s.split(n).join('○○');
   return s;
 }

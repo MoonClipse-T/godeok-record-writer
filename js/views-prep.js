@@ -38,12 +38,14 @@ V.class = function(root){
         await applyRoster(list, files[0].name);
       }catch(e){ toast(e.message); }
     }),
-    h('details.src', { style:{ marginTop:'12px' } }, h('summary', '직접 붙여넣기 (한 줄에 "번호 이름")'),
+    h('details.src', { style:{ marginTop:'12px' } }, h('summary', '직접 붙여넣기 (한 줄에 "번호 이름" 또는 "반 번호 이름")'),
       h('div', { style:{ padding:'0 14px 14px' } },
-        (() => { const ta = h('textarea', { rows: 6, placeholder:'1 김건우\n3 김도현\n4 김민우' });
-          return [ta, h('div.row', { style:{ marginTop:'8px' } }, h('button.btn.sm.dark', { onclick: async () => {
-            const list = IO.rosterFromText(ta.value); if(!list.length) return toast('번호와 이름을 찾지 못했어요');
-            await applyRoster(list, '붙여넣기'); } }, '읽어 오기'))]; })()))
+        (() => { const box = SGB.peopleBox({ rows: 6, placeholder:'한 줄에 한 명씩\n예)\n1 김○○\n3 1 이○○ (반 번호 이름)\n10301 박○○ (학번)' });
+          return [box.el, h('div.row', { style:{ marginTop:'8px' } }, h('button.btn.sm.dark', { onclick: async () => {
+            const { list } = box.get(); if(!list.length) return toast('번호와 이름을 찾지 못했어요. 미리보기를 확인해 주세요');
+            const other = [...new Set(list.map(s => s.cls).filter(c => c !== '' && c !== +d.settings.cls))];
+            if(other.length && !(await confirmBox('다른 반 학생이 있어요', `${other.join('·')}반 학생이 섞여 있어요. 우리 반(${d.settings.cls}반) 명렬표에는 번호·이름만 들어가요. 다른 반 학생은 세특·동아리 화면의 [② 학생별 고르기]에 넣는 것이 좋아요. 그래도 넣을까요?`, '그대로 넣기'))) return;
+            await applyRoster(list.map(s => ({ num: s.num, name: s.name })), '붙여넣기'); } }, '읽어 오기'))]; })()))
   );
   root.appendChild(up);
 

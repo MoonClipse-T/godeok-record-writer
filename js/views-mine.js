@@ -27,29 +27,35 @@ function join(list){
 function collect(){
   const d = S.d, items = [];
   const commons = {};
+  if(V.bankSync) V.bankSync();   // ② 학생별 고르기에서 만든 문장도 여기 모이게
   for(const area of Object.keys(window.AREAS)){
     const bucket = d.drafts[area] || {};
     for(const [key, dr] of Object.entries(bucket)){
       if(!dr || !String(dr.text || '').trim()) continue;
-      const [n, subj] = area === 'seteuk' ? key.split('|') : [key, ''];
-      const num = n === '_' ? null : +n;
-      const st = num === null ? null : d.students.find(s => s.num === num);
+      const [sid, subj] = area === 'seteuk' ? key.split('|') : [key, ''];
+      // sid: 우리 반은 "4", 다른 반은 "9-4"
+      const other = sid.includes('-');
+      const num = sid === '_' ? null : other ? +sid.split('-')[1] : +sid;
+      const cls = other ? (+sid.split('-')[0] || '') : '';
+      const st = num === null ? null : other ? (dr.who || null) : d.students.find(s => s.num === num);
       let lim = window.LIMITS[area].chars;
-      if((area === 'jayul' || area === 'career') && num !== null){
+      if((area === 'jayul' || area === 'career') && num !== null && !other){
         try{
           if(!commons[area]) commons[area] = E.assign(area, d.settings.term);
           const row = commons[area].rows.find(r => r.student.num === num);
           if(row && row.common) lim = Math.max(0, lim - Math.ceil(neisBytes(row.common) / 3) - 1);
         }catch(e){}
       }
-      items.push({ id: area + '§' + key, area, key, dr, num, name: st ? st.name : '', subj: subj || '', lim });
+      items.push({ id: area + '§' + key, area, key, dr, sid, num, cls, name: st ? st.name : '', subj: subj || '', lim });
     }
   }
+  // 다른 반 학생이 섞여 있으면 우리 반 학생에게도 반을 붙여 보여요
+  if(items.some(it => it.cls)) items.forEach(it => { if(it.num !== null && !it.cls && d.settings.cls) it.cls = d.settings.cls; });
   const order = Object.keys(window.AREAS);
-  items.sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || (a.num === null) - (b.num === null) || (a.num || 0) - (b.num || 0) || a.subj.localeCompare(b.subj, 'ko'));
+  items.sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.subj.localeCompare(b.subj, 'ko') || (a.num === null) - (b.num === null) || (+a.cls || 0) - (+b.cls || 0) || (a.num || 0) - (b.num || 0));
   return items;
 }
-const who = it => it.num === null ? '연습 (학생 없음)' : `${it.num}번${it.name ? ' ' + it.name : ''}`;
+const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${it.num}번${it.name ? ' ' + it.name : ''}`;
 const stopCount = it => E.lint(it.dr.text, it.area, { limitChars: it.lim }).filter(x => x.level === 'stop').length;
 
 V.mine = function(root, params){
@@ -213,7 +219,7 @@ V.mine = function(root, params){
       snap(); sents.splice(i, 0, { t: '', br: false }); drawBody();
       const t = body.querySelectorAll('.sent-ta')[i]; if(t) t.focus();
     }
-    const open = () => SGB.go('write-' + it.area, { t:'write', s: it.num === null ? '' : it.num, subj: it.subj || undefined });
+    const open = () => SGB.go('write-' + it.area, { t:'write', s: it.num === null ? '' : it.sid, subj: it.subj || undefined });
     editEl.appendChild(h('div.paper.mine-paper',
       h('div.paper-head', h('span.sq.' + A.tint), h('b', `${who(it)} · ${A.name}${it.subj ? ' · ' + it.subj : ''}`), h('span.spacer'), undoBtn, viewBtns),
       body,

@@ -267,6 +267,57 @@ function lenPick(o){
   return el;
 }
 
+/* 학생 명단 읽기: 한 줄에 한 명. 이런 모양을 모두 읽어요
+   "9 4 김철수" · "9반 4번 김철수" · "1학년 9반 4번 김철수" · "9-4 김철수" · "1-9-4 김철수"
+   "10904 김철수"(학번 5자리: 학년·반2·번호2) · "1904 김철수"(학번 4자리: 학년·반·번호2) · "4 김철수"(번호만)
+   엑셀에서 반·번호·이름 열을 복사해 붙여넣어도 돼요(탭). 머리줄(반 번호 이름)은 건너뛰어요. */
+function parsePeople(text){
+  const list = [], bad = [];
+  const ok = (cls, num) => (cls === '' || (cls >= 1 && cls <= 40)) && num >= 1 && num <= 99;
+  const nm = t => String(t || '').replace(/[\s"']/g, '').replace(/^(이름|성명)[:：]?/, '');
+  for(const raw of String(text || '').split(/\r?\n/)){
+    const line = raw.replace(/\u00a0/g, ' ').trim();
+    if(!line) continue;
+    if(!/\d/.test(line) && /(반|번호|이름|성명)/.test(line)) continue;      // 머리줄
+    let m, r = null;
+    const L = line.replace(/[,\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if((m = L.match(/^(?:\d\s*학년\s*)?(\d{1,2})\s*반\s*(\d{1,2})\s*번?\s+(.+)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^\d[-./](\d{1,2})[-./](\d{1,2})\s+(.+)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^(\d{1,2})[-./](\d{1,2})\s+(.+)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^\d(\d{2})(\d{2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^\d(\d)(\d{2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^\d\s+(\d{1,2})\s+(\d{1,2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];   // 학년 반 번호 이름
+    else if((m = L.match(/^(\d{1,2})\s+(\d{1,2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];
+    else if((m = L.match(/^(\d{1,2})\s*번?\s+(\D.*)$/))) r = ['', +m[1], m[2]];
+    else if((m = L.match(/^(\D+?)\s+(\d{1,2})\s+(\d{1,2})$/))) r = [+m[2], +m[3], m[1]];        // 이름 반 번호
+    const name = r ? nm(r[2]) : '';
+    if(r && name && !/\d/.test(name) && ok(r[0], r[1])) list.push({ cls: r[0], num: r[1], name });
+    else bad.push(line);
+  }
+  return { list, bad };
+}
+/* 명단 붙여넣기 칸 + 바로 아래 "이렇게 읽었어요" 미리보기 */
+function peopleBox(o){
+  o = o || {};
+  const ta = h('textarea', { rows: o.rows || 7, placeholder: o.placeholder || '한 줄에 한 명씩: 반 번호 이름\n예)\n9 4 김○○\n9반 9번 이○○\n10-12 박○○' });
+  const prev = h('div.ppl-prev');
+  let res = { list: [], bad: [] };
+  const draw = () => {
+    res = parsePeople(ta.value);
+    clear(prev);
+    if(!ta.value.trim()) return;
+    const hasCls = res.list.some(x => x.cls !== '');
+    prev.appendChild(h('div.ppl-h', h('b', `이렇게 읽었어요 · ${res.list.length}명`),
+      res.bad.length ? h('span.tag.check', `못 읽은 줄 ${res.bad.length}`) : null,
+      !hasCls && res.list.length && o.needCls ? h('span.ppl-warn', '반이 없어요. 여러 반이면 "반 번호 이름"으로 적어 주세요.') : null));
+    if(res.list.length) prev.appendChild(h('div.ppl-tbl', h('table', h('thead', h('tr', h('th', '반'), h('th', '번호'), h('th', '이름'))),
+      h('tbody', res.list.slice(0, 60).map(x => h('tr', h('td', x.cls === '' ? '—' : x.cls), h('td', x.num), h('td', x.name)))))));
+    if(res.bad.length) prev.appendChild(h('p.ppl-bad', '못 읽은 줄: ', res.bad.slice(0, 4).map(x => h('q', x)), res.bad.length > 4 ? ` 외 ${res.bad.length - 4}줄` : ''));
+  };
+  ta.addEventListener('input', draw);
+  return { el: h('div.ppl-box', ta, prev), get: () => (draw(), res), ta };
+}
+
 window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
-  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal, lenPick };
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal, lenPick, parsePeople, peopleBox };
 })();

@@ -12,17 +12,20 @@ V.write = function(root, params){
   const d = S.d;
   const area = params.area in window.AREAS ? params.area : 'seteuk';
   const A = window.AREAS[area], F = window.FIELDS[area], LIM = window.LIMITS[area].chars;
-  const students = d.students.slice().sort((a, b) => a.num - b.num);
-  const num = params.s !== undefined && params.s !== '' ? +params.s : (params.s === '' ? -1 : (students[0] ? students[0].num : 0));
-  const student = students.find(s => s.num === num) || null;
   const subject = area === 'seteuk' ? (params.subj || d.settings.lastSubject || '과학') : '';
-  const key = student ? (area === 'seteuk' ? `${student.num}|${subject}` : String(student.num)) : (area === 'seteuk' ? `_|${subject}` : '_');
-  const bucket = d.drafts[area] = d.drafts[area] || {};
-  const dr = bucket[key] = bucket[key] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' };
-  const save = () => { dr.at = new Date().toISOString(); S.save(); };
   const twoPart = area === 'jayul' || area === 'career';
   const bankArea = area === 'seteuk' || area === 'club' || area === 'haengteuk';
-  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined, t:'write' }, p); SGB.go('write-' + area, q); };
+  if(bankArea && V.bankSync) V.bankSync();          // ②에서 고른 문장을 ④·내가 쓴 글로
+  const students = peopleFor(area, subject, bankArea);
+  const multiCls = students.some(s => !s.home);
+  const label = s => `${multiCls && s.cls !== '' ? s.cls + '반 ' : ''}${s.num}번 ${s.name}`;
+  const student = params.s === '' ? null : (params.s === undefined ? students[0] : students.find(s => s.sid === String(params.s))) || null;
+  const key = student ? (area === 'seteuk' ? `${student.sid}|${subject}` : student.sid) : (area === 'seteuk' ? `_|${subject}` : '_');
+  const bucket = d.drafts[area] = d.drafts[area] || {};
+  const dr = bucket[key] = bucket[key] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' };
+  if(student && !student.home) dr.who = { cls: student.cls, num: student.num, name: student.name };
+  const save = () => { dr.at = new Date().toISOString(); S.save(); };
+  const nav = (p) => { const q = Object.assign({ s: student ? student.sid : '', subj: subject || undefined, t:'write' }, p); SGB.go('write-' + area, q); };
   lastPrompt = null;
 
   // 공통 예시문 (자율·자치 / 진로)
@@ -44,7 +47,7 @@ V.write = function(root, params){
     const hasActs = E.activitiesFor(area, +(params.term || d.settings.term)).some(a => a.sentences.length);
     const tab = ['acts', 'assign', 'write'].includes(params.t) ? params.t : (hasActs ? 'write' : 'acts');
     root.appendChild(h('div.tabs.step-tabs', [['acts', '1', '예시문 넣기'], ['assign', '2', '문장 배정'], ['write', '3', '학생별 개인 문장']].map(([k, n, l]) =>
-      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.num : '', term: params.term }) }, h('span.step-n', n), l))));
+      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.sid : '', term: params.term }) }, h('span.step-n', n), l))));
     if(tab === 'acts'){ V.activities(root, { embed: area, term: params.term }); return; }
     if(tab === 'assign'){ V.assign(root, { embed: area, term: params.term }); return; }
   }
@@ -56,23 +59,30 @@ V.write = function(root, params){
     const cur = mine.find(x => x.id === params.set) || null;
     const nVar = mine.reduce((n, x) => n + x.items.reduce((m, it) => m + it.vars.filter(v => String(v.text || '').trim()).length, 0), 0);
     root.appendChild(h('div.tabs.step-tabs', [['items', '1', '활동과 표현', mine.length ? `표현 ${nVar}` : ''], ['students', '2', '학생별 고르기', ''], ['result', '3', '완성 문장', ''], ['write', '4', '한 명씩 쓰기', '']].map(([k, n, l, c]) =>
-      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.num : '', subj: subject || undefined, set: cur ? cur.id : params.set, g: params.g }) }, h('span.step-n', n), l, c ? h('span.tab-n', c) : null))));
+      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.sid : '', subj: subject || undefined, set: cur ? cur.id : params.set, g: params.g }) }, h('span.step-n', n), l, c ? h('span.tab-n', c) : null))));
     if(tab !== 'write'){ V.bank(root, { embed: area, t: tab, set: params.set, g: params.g, subj: subject }); return; }
   }
 
   /* 학생 고르기 */
-  const idx = students.findIndex(s => s.num === num);
+  const idx = student ? students.indexOf(student) : -1;
+  const opt = s => h('option', { value: s.sid, selected: s === student || undefined }, `${label(s)}${hasText(area, s, subject) ? ' ✓' : ''}`);
+  const classes = [...new Set(students.map(s => String(s.cls)))];
   const bar = h('div.student-bar',
     h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '학생'),
     h('select', { onchange: e => nav({ s: e.target.value }) },
-      h('option', { value:'' }, students.length ? '선택 안 함 (연습용)' : '명렬표 없음 (연습용)'),
-      students.map(s => h('option', { value: s.num, selected: student && s.num === student.num || undefined }, `${s.num}번 ${s.name}${hasText(area, s, subject) ? ' ✓' : ''}`))),
-    h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].num }) }, '← 이전'),
-    h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].num }) }, '다음 →'),
+      h('option', { value:'' }, students.length ? '선택 안 함 (연습용)' : '학생 없음 (연습용)'),
+      multiCls && classes.length > 1
+        ? classes.map(c => h('optgroup', { label: c === '' ? '반 없음' : `${c}반${students.some(s => s.home && String(s.cls) === c) ? ' (우리 반)' : ''}` }, students.filter(s => String(s.cls) === c).map(opt)))
+        : students.map(opt)),
+    h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].sid }) }, '← 이전'),
+    h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].sid }) }, '다음 →'),
     h('span.spacer'),
     h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, dr.at ? '저장됨 · ' + new Date(dr.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '입력하면 자동 저장돼요'));
   root.appendChild(bar);
-  if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p', '명렬표를 올리면 학생별로 저장하며 이어서 쓸 수 있어요. ', h('a', { href:'#class' }, '명렬표 올리기 →'))));
+  if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p',
+    bankArea ? ['[② 학생별 고르기]에 학생 명단(반 번호 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
+      h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →'), ' · ', h('a', { href:'#class' }, '명렬표 올리기 →')]
+      : ['명렬표를 올리면 학생별로 저장하며 이어서 쓸 수 있어요. ', h('a', { href:'#class' }, '명렬표 올리기 →')])));
 
   /* 왼쪽: 입력 칸 */
   const left = h('div');
@@ -166,21 +176,29 @@ V.write = function(root, params){
   if(['seteuk', 'club', 'haengteuk'].includes(area)) right.appendChild(bankBox());
 
   function bankBox(){
-    const got = student && V.bankFor ? V.bankFor(area, student.num, subject) : [];
+    const got = student && V.bankFor ? V.bankFor(area, student.sid, subject) : [];
     if(!got.length) return h('div.bank-hint', h('b', '같은 활동을 한 학생이 여럿이면'),
       h('p', '활동마다 표현을 여러 개 만들어 두고 학생마다 다르게 고르는 '), h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'items', subj: subject || undefined }); } }, '① 활동과 표현 →'));
-    return h('div.card.bank-card', got.map(g => h('div.bank-got',
-      h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), h('span.tag.gray', V.bankSetLabel(g.set)), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(g.text) / 3)}자`)),
-      h('p', g.text),
+    const texts = [];
+    got.forEach(g => { if(!texts.includes(g.text)) texts.push(g.text); });
+    const full = texts.join(' ');
+    const fix = h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + area, { t:'students', set: got[0].set.id, g: got[0].group.id, subj: subject || undefined }) }, '② 학생별 고르기에서 고치기');
+    const head = h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), got.map(g => h('span.tag.gray', V.bankSetLabel(g.set))), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(full) / 3)}자`));
+    if(String(dr.text || '') === full) return h('div.card.bank-card', h('div.bank-got', head,
+      h('p.bank-in', '이 문장이 위 완성 문장 칸에 들어가 있어요. ②에서 표현을 바꾸면 여기도 함께 바뀌어요. 완성 문장 칸에서 직접 고치면 그때부터는 고친 글을 그대로 둬요.'),
+      h('div.row', fix)));
+    return h('div.card.bank-card', h('div.bank-got', head,
+      h('p', full),
+      h('p.bank-in', String(dr.text || '').trim() ? '완성 문장 칸의 글을 직접 고쳐서, ②의 문장으로 자동으로 바뀌지 않아요.' : ''),
       h('div.row', { style:{ gap:'8px' } },
         h('button.btn.sm.dark', { onclick: () => {
           const cur = ta.value.trim();
-          const put = t => { ta.value = t; dr.text = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); };
-          if(!cur) return put(g.text);
-          modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '고른 표현을 이어 붙인 문장으로 바꿀까요, 지금 글 뒤에 붙일까요?'),
-            [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(cur + ' ' + g.text) }, { label:'바꾸기', primary: true, run: () => put(g.text) }]);
+          const put = (t, follow) => { ta.value = t; dr.text = t; if(follow) dr.fromBank = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); V.rerender(true); };
+          if(!cur) return put(full, true);
+          modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '②의 문장으로 바꿀까요, 지금 글 뒤에 붙일까요? 바꾸면 다시 ②와 함께 바뀌어요.'),
+            [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(cur + ' ' + full, false) }, { label:'바꾸기', primary: true, run: () => put(full, true) }]);
         } }, '완성 문장에 넣기'),
-        h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + area, { t:'students', set: g.set.id, g: g.group.id, subj: subject || undefined }) }, '② 학생별 고르기에서 고치기')))));
+        fix)));
   }
 
   root.appendChild(h('div.writer', left, right));
@@ -189,9 +207,9 @@ V.write = function(root, params){
   if(students.length){
     root.appendChild(h('div.card', { style:{ marginTop:'28px' } }, h('h2', { style:{ fontSize:'17px' } }, '작성 현황'),
       h('p.sub', area === 'seteuk' ? `${subject} 과목 기준` : '학생 이름을 누르면 바로 이동해요'),
-      h('div.chips', students.map(s => h('span.chip' + (student && s.num === student.num ? '.on' : ''), {
-        style: hasText(area, s, subject) && !(student && s.num === student.num) ? { background:'var(--t-mint)', borderColor:'transparent', color:'var(--d-mint)' } : null,
-        onclick: () => nav({ s: s.num }) }, `${s.num} ${s.name}`)))));
+      h('div.chips', students.map(s => h('span.chip' + (s === student ? '.on' : ''), {
+        style: hasText(area, s, subject) && s !== student ? { background:'var(--t-mint)', borderColor:'transparent', color:'var(--d-mint)' } : null,
+        onclick: () => nav({ s: s.sid }) }, multiCls && s.cls !== '' ? `${s.cls}-${s.num} ${s.name}` : `${s.num} ${s.name}`)))));
   }
 
   /* 동작 */
@@ -304,8 +322,27 @@ V.write = function(root, params){
 
 function hasText(area, s, subject){
   const b = S.d.drafts[area] || {};
-  const dr = b[area === 'seteuk' ? `${s.num}|${subject}` : String(s.num)];
+  const dr = b[area === 'seteuk' ? `${s.sid}|${subject}` : s.sid];
   return !!(dr && dr.text && dr.text.trim());
+}
+
+/* ④ 학생 목록: 우리 반 명렬표 + (세특·동아리·행특) ②에 넣은 다른 반 학생 + ④에 글이 남아 있는 학생
+   sid: 우리 반은 번호("4"), 다른 반은 "반-번호"("9-4") — 저장 열쇠와 같아요 */
+function peopleFor(area, subject, bankArea){
+  const d = S.d, home = d.settings.cls === undefined || d.settings.cls === null ? '' : d.settings.cls;
+  const list = d.students.map(s => ({ sid: String(s.num), cls: home, num: s.num, name: s.name, home: true }));
+  const has = new Set(list.map(s => s.sid));
+  const put = p => { if(!has.has(p.sid)){ has.add(p.sid); list.push(Object.assign({ home: false }, p)); } };
+  if(bankArea){
+    (V.bankPeople ? V.bankPeople(area, subject) : []).forEach(put);
+    for(const [k, x] of Object.entries(d.drafts[area] || {})){
+      if(!x || !x.who) continue;
+      const [sid, sj] = area === 'seteuk' ? k.split('|') : [k, ''];
+      if(area === 'seteuk' && sj !== subject) continue;
+      put({ sid, cls: x.who.cls, num: +x.who.num, name: x.who.name });
+    }
+  }
+  return list.sort((a, b) => (a.cls === '' ? 0 : +a.cls) - (b.cls === '' ? 0 : +b.cls) || a.num - b.num);
 }
 
 /* 입력 칸 하나 */
