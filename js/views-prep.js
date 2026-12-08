@@ -1,0 +1,412 @@
+/* 준비하기 화면: 명렬표 · 출결 · 활동 예시문 · 문장 배정 */
+(function(){
+'use strict';
+const { S, h, clear, toast, modal, confirmBox, copyText, download, dropZone, fmtDate, termOf, neisBytes, uid } = SGB;
+const IO = SGB_IO, E = SGB_ENGINE;
+const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
+
+function pageHead(crumb, title, lead){
+  return h('header.ph', h('div.crumbs', crumb), h('h1', title), lead ? h('p.lead', lead) : null);
+}
+function termSeg(cur, onPick){
+  return h('div.seg', [1, 2].map(t => h('button' + (+cur === t ? '.on' : ''), { onclick: () => onPick(t) }, `${t}학기`)));
+}
+V.pageHead = pageHead; V.termSeg = termSeg;
+
+/* ════════ 1. 우리 반 명렬표 ════════ */
+V.class = function(root){
+  const d = S.d;
+  root.appendChild(pageHead('준비하기 · 1단계', '우리 반 명렬표',
+    'NEIS에서 받은 명렬표(PDF·엑셀)를 올리면 번호와 이름을 자동으로 읽어요. 학생마다 활동 예시문을 몇 개씩 넣을지도 여기서 정해요.'));
+
+  const setCard = h('div.card',
+    h('h2', '학급 정보'),
+    h('div.grid.g3', { style:{ marginTop:'12px' } },
+      h('label.f', h('div.lab', h('b', '학년')), sel([1,2,3], d.settings.grade, v => { d.settings.grade = +v; S.save(); })),
+      h('label.f', h('div.lab', h('b', '반')), h('input', { type:'number', min:1, max:30, value: d.settings.cls, onchange: e => { d.settings.cls = +e.target.value; S.save(); } })),
+      h('label.f', h('div.lab', h('b', '지금 쓰는 학기')), sel([1,2], d.settings.term, v => { d.settings.term = +v; S.save(); }, x => x + '학기')))
+  );
+  root.appendChild(setCard);
+
+  const up = h('div.card', { style:{ marginTop:'16px' } },
+    h('h2', '명렬표 올리기'),
+    h('p.sub', 'NEIS [학생명렬표] PDF를 그대로 올리면 돼요. 엑셀(번호·성명 열)이나 붙여넣기도 됩니다.'),
+    dropZone('명렬표 파일을 끌어다 놓거나 눌러서 고르기', 'PDF · XLSX · CSV', '.pdf,.xlsx,.csv,.txt', async files => {
+      try{
+        const list = await IO.readRoster(files[0]);
+        if(!list.length) throw new Error('번호와 이름을 찾지 못했어요. 아래 붙여넣기 칸을 이용해 주세요.');
+        await applyRoster(list, files[0].name);
+      }catch(e){ toast(e.message); }
+    }),
+    h('details.src', { style:{ marginTop:'12px' } }, h('summary', '직접 붙여넣기 (한 줄에 "번호 이름")'),
+      h('div', { style:{ padding:'0 14px 14px' } },
+        (() => { const ta = h('textarea', { rows: 6, placeholder:'1 김건우\n3 김도현\n4 김민우' });
+          return [ta, h('div.row', { style:{ marginTop:'8px' } }, h('button.btn.sm.dark', { onclick: async () => {
+            const list = IO.rosterFromText(ta.value); if(!list.length) return toast('번호와 이름을 찾지 못했어요');
+            await applyRoster(list, '붙여넣기'); } }, '읽어 오기'))]; })()))
+  );
+  root.appendChild(up);
+
+  async function applyRoster(list, src){
+    if(d.students.length){
+      const ok = await confirmBox('명렬표 바꾸기', `지금 명렬표(${d.students.length}명)를 새로 읽은 ${list.length}명으로 바꿀까요? 같은 번호·이름 학생의 설정과 작성한 내용은 그대로 유지돼요.`, '바꾸기');
+      if(!ok) return;
+    }
+    const old = new Map(d.students.map(s => [s.num + s.name, s]));
+    d.students = list.map(s => Object.assign({ per:{}, memo:'' }, old.get(s.num + s.name) || {}, s));
+    S.save(); toast(`${list.length}명을 불러왔어요 (${src})`); V.rerender();
+  }
+
+  // 학생 표
+  const per = d.settings.perActivity;
+  const listCard = h('div.card', { style:{ marginTop:'16px' } },
+    h('div.row', h('h2', `학생 ${d.students.length}명`), h('span.spacer'),
+      d.students.length ? h('button.btn.sm.ghost', { onclick: () => {
+        const inp = h('input', { type:'text', placeholder:'예: 27 홍길동' });
+        modal('학생 추가', h('label.f', h('div.lab', h('b', '번호와 이름')), inp), [{ label:'취소' }, { label:'추가', primary: true, run: () => {
+          const l = IO.rosterFromText(inp.value);
+          if(!l[0]){ toast('"번호 이름" 형식으로 적어 주세요'); return false; }
+          if(d.students.some(s => s.num === l[0].num)){ toast('같은 번호가 이미 있어요'); return false; }
+          d.students.push(Object.assign({ per:{}, memo:'' }, l[0])); d.students.sort((a,b)=>a.num-b.num); S.save(); V.rerender(); } }]);
+        setTimeout(() => inp.focus(), 30); } }, '+ 학생 추가') : null),
+    h('p.sub', '활동당 예시문 수: 비워 두면 기본값을 따라요. 0으로 두면 공통 예시문을 넣지 않아요(예: 장기 결석 학생).'),
+    h('div.callout', h('span.ic', '①'), h('div',
+      h('p', h('b', '기본: 활동 하나당 예시문 '), h('span.seg', { style:{ marginLeft:'6px' } },
+        [1, 2, 3].map(n => h('button' + (+per === n ? '.on' : ''), { onclick: () => { d.settings.perActivity = n; S.save(); V.rerender(); } }, n + '개'))) ),
+      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 500자예요. 예시문 1개가 보통 90~110자라서, 한 학기 활동이 많으면 1개씩이 안전해요.')))
+  );
+  if(!d.students.length){
+    listCard.appendChild(h('div.empty', h('b', '아직 명렬표가 없어요'), '위에서 명렬표 파일을 올려 주세요.'));
+  }else{
+    const tb = h('tbody');
+    for(const s of d.students){
+      s.per = s.per || {};
+      tb.appendChild(h('tr',
+        h('td.num', s.num),
+        h('td', h('input.inline-edit', { value: s.name, 'aria-label': '이름', onchange: e => { s.name = e.target.value.trim(); S.save(); } })),
+        h('td', { style:{ width:'130px' } }, perInput(s, 'jayul')),
+        h('td', { style:{ width:'130px' } }, perInput(s, 'career')),
+        h('td', h('input.inline-edit', { value: s.memo || '', placeholder:'메모 (전입·장기결석 등)', onchange: e => { s.memo = e.target.value; S.save(); } })),
+        h('td', { style:{ width:'44px' } }, h('button.btn.ghost.sm', { title:'삭제', onclick: async () => { if(await confirmBox('학생 삭제', `${s.num}번 ${s.name} 학생을 명렬표에서 뺄까요?`, '빼기')){ d.students = d.students.filter(x => x !== s); S.save(); V.rerender(); } } }, '✕'))
+      ));
+    }
+    listCard.appendChild(h('div.tbl-wrap', h('table.tbl',
+      h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '자율·자치 예시문/활동'), h('th', '진로 예시문/활동'), h('th', '메모'), h('th', ''))), tb)));
+  }
+  root.appendChild(listCard);
+  root.appendChild(nextBtn('#attendance', '다음: 출결 올리기'));
+
+  function perInput(s, g){
+    return h('input.cell', { type:'number', min:0, max:3, placeholder:`기본 ${per}`, value: (s.per[g] === 0 || s.per[g]) ? s.per[g] : '',
+      onchange: e => { const v = e.target.value; if(v === '') delete s.per[g]; else s.per[g] = Math.max(0, Math.min(3, +v)); S.save(); } });
+  }
+};
+function sel(opts, cur, onChange, fmt){
+  return h('select', { onchange: e => onChange(e.target.value) }, opts.map(o => h('option', { value: o, selected: String(o) === String(cur) || undefined }, fmt ? fmt(o) : o)));
+}
+function nextBtn(href, label){ return h('div.row.end', { style:{ marginTop:'20px' } }, h('a.btn.primary', { href }, label + ' →')); }
+V.nextBtn = nextBtn; V.sel = sel;
+
+/* ════════ 2. 출결 ════════ */
+V.attendance = function(root){
+  const d = S.d, att = d.attendance;
+  root.appendChild(pageHead('준비하기 · 2단계', '출결 올리기',
+    'NEIS [월별 출결 현황]을 엑셀로 저장해 달마다 올려 주세요. 결석·지각·조퇴·결과의 결시교시를 활동 교시와 맞춰 보고, 그 시간에 없던 학생에게는 활동 문장을 넣지 않아요.'));
+
+  root.appendChild(h('div.callout.yellow', h('span.ic', '!'), h('div',
+    h('p', h('b', '출결이 들어오지 않은 달의 활동은 모두 "참석"으로 계산돼요.'), ' 활동이 있었던 달의 파일을 빠짐없이 올려 주세요. 결석·지각이 하나도 없던 달도 빈 파일을 올리면 "확인한 달"로 표시돼요.'))));
+
+  root.appendChild(h('div.card',
+    h('h2', '출결 파일 올리기'),
+    h('p.sub', '여러 달 파일을 한꺼번에 골라도 돼요. 같은 기록은 한 번만 저장돼요.'),
+    dropZone('월별 출결 현황 엑셀을 끌어다 놓거나 눌러서 고르기', 'XLSX · 여러 개 가능', '.xlsx', async files => {
+      let added = 0, dup = 0; const report = [];
+      for(const f of files){
+        try{
+          const r = await IO.readAttendance(f);
+          const keys = new Set(att.records.map(IO.recKey));
+          let a = 0;
+          for(const rec of r.records){ const k = IO.recKey(rec); if(keys.has(k)){ dup++; continue; } keys.add(k); att.records.push(rec); a++; }
+          added += a;
+          let months = Array.from(new Set(r.records.map(x => x.date.slice(0, 7))));
+          if(!months.length){
+            const m = await askMonth(f.name); if(m) months = [m];
+          }
+          att.files.push({ name: f.name, months, count: r.records.length, at: new Date().toISOString().slice(0, 10) });
+          report.push(`${f.name}: ${r.records.length}건 (${months.map(m => +m.slice(5) + '월').join(', ') || '월 미지정'})`);
+        }catch(e){ report.push(`${f.name}: ${e.message}`); }
+      }
+      att.records.sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
+      S.save();
+      modal('출결을 읽었어요', h('div', h('p', `새 기록 ${added}건${dup ? `, 이미 있던 기록 ${dup}건은 건너뜀` : ''}.`), h('ul', report.map(x => h('li', x)))));
+      V.rerender();
+    }, true)));
+
+  // 월 현황
+  const covered = E.coveredMonths();
+  const months = [];
+  for(let m = 3; m <= 14; m++){ const y = m > 12 ? 2027 : 2026, mm = ((m - 1) % 12) + 1; months.push(`${y}-${String(mm).padStart(2, '0')}`); }
+  const needed = new Set(d.activities.filter(a => a.sentences.length).map(a => a.date.slice(0, 7)));
+  root.appendChild(h('div.card', { style:{ marginTop:'16px' } },
+    h('h2', '달마다 확인'),
+    h('p.sub', '초록: 출결을 올린 달 · 빨강: 예시문이 있는 활동이 있는데 출결이 없는 달'),
+    h('div.months', months.map(m => h('span.month' + (covered.has(m) ? '.have' : needed.has(m) ? '.need' : ''), `${+m.slice(5)}월`))),
+    att.files.length ? h('div.tbl-wrap', { style:{ marginTop:'16px' } }, h('table.tbl',
+      h('thead', h('tr', h('th', '파일'), h('th', '달'), h('th', '기록'), h('th', '올린 날'), h('th', ''))),
+      h('tbody', att.files.map((f, i) => h('tr', h('td', f.name), h('td', (f.months || []).map(m => +m.slice(5) + '월').join(', ')), h('td', f.count + '건'), h('td', f.at),
+        h('td', h('button.btn.ghost.sm', { onclick: async () => {
+          if(!(await confirmBox('파일 기록 지우기', `${f.name}에서 읽은 출결 기록을 지울까요?`, '지우기'))) return;
+          att.records = att.records.filter(r => r.src !== f.name); att.files.splice(i, 1); S.save(); V.rerender(); } }, '지우기'))))))) : null));
+
+  // 명렬표에 없는 기록
+  const stray = E.strayRecords();
+  if(stray.length && d.students.length){
+    const names = Array.from(new Set(stray.map(r => `${r.num || '?'}번 ${r.name || '(이름 없음)'}`)));
+    root.appendChild(h('div.callout.info', { style:{ marginTop:'16px' } }, h('span.ic', 'ⓘ'), h('div',
+      h('p', h('b', `명렬표에 없는 학생의 기록 ${stray.length}건은 계산에서 빠져요: `), names.join(', ')),
+      h('p', { style:{ fontSize:'13px' } }, '전출 학생이거나 번호·이름이 바뀐 경우예요. 우리 반 학생이 맞다면 명렬표의 번호·이름을 확인해 주세요.'))));
+  }
+
+  // 기록 표
+  const recCard = h('div.card', { style:{ marginTop:'16px' } }, h('h2', `출결 기록 ${att.records.length}건`));
+  if(!att.records.length) recCard.appendChild(h('div.empty', h('b', '아직 출결 기록이 없어요'), '위에서 월별 출결 현황 파일을 올려 주세요.'));
+  else{
+    const stNames = new Set(d.students.map(s => s.num + s.name));
+    recCard.appendChild(h('div.tbl-wrap', h('table.tbl',
+      h('thead', h('tr', h('th', '일자'), h('th', '번호'), h('th', '이름'), h('th', '출결 구분'), h('th', '결시교시'), h('th', '사유'))),
+      h('tbody', att.records.map(r => h('tr', { style: d.students.length && !stNames.has(r.num + r.name) ? { opacity: .45 } : null },
+        h('td', { style:{ whiteSpace:'nowrap' } }, fmtDate(r.date, 'short')), h('td.num', r.num || '-'), h('td', r.name || '-'),
+        h('td', h('span.tag.' + (/결석/.test(r.type) ? 'stop' : /조퇴|지각|결과/.test(r.type) ? 'check' : 'gray'), r.type)),
+        h('td', { style:{ fontSize:'12.5px' } }, r.periods.map(SGB.periodLabel).join(', ')),
+        h('td.muted', r.reason)))))));
+    recCard.appendChild(h('div.row.end', { style:{ marginTop:'12px' } }, h('button.btn.sm.danger', { onclick: async () => {
+      if(await confirmBox('출결 전체 지우기', '올린 출결 기록을 모두 지울까요?', '모두 지우기')){ att.records = []; att.files = []; S.save(); V.rerender(); } } }, '출결 전체 지우기')));
+  }
+  root.appendChild(recCard);
+  root.appendChild(nextBtn('#activities', '다음: 활동 예시문'));
+};
+function askMonth(fname){
+  return new Promise(res => {
+    const s = h('select', ['2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11','2026-12','2027-01','2027-02'].map(m => h('option', { value: m }, `${m.slice(0,4)}년 ${+m.slice(5)}월`)));
+    modal('기록이 없는 파일', h('div', h('p', `${fname}에는 결석·지각·조퇴·결과 기록이 없어요. 몇 월 출결인가요? (그 달은 "모두 출석"으로 확인 처리돼요)`), s),
+      [{ label:'건너뛰기', run: () => res(null) }, { label:'확인', primary: true, run: () => res(s.value) }]);
+  });
+}
+
+/* ════════ 3. 활동 예시문 ════════ */
+V.activities = function(root, params){
+  const d = S.d;
+  const term = +(params.term || d.settings.term);
+  root.appendChild(pageHead('준비하기 · 3단계', '활동 예시문',
+    '부서에서 받은 자율·자치·진로 예시문 파일을 올리면, 2026 창체 운영계획의 날짜·교시와 자동으로 짝지어요. 활동마다 예시문을 직접 붙여넣어도 돼요.'));
+
+  root.appendChild(h('div.card',
+    h('h2', '예시문 파일 올리기'),
+    h('p.sub', '"활동명 (2026.08.18.)" 칸 옆에 예시문이 한 칸씩 있는 엑셀이면 읽을 수 있어요. 여러 부서 파일을 한꺼번에 골라도 돼요.'),
+    dropZone('예시문 엑셀을 끌어다 놓거나 눌러서 고르기', 'XLSX · 여러 개 가능', '.xlsx', async files => {
+      const lines = [];
+      for(const f of files){
+        try{
+          const r = await IO.readSentenceFile(f);
+          if(!r.blocks.length){ lines.push(h('li', `${f.name}: 활동명(날짜)과 예시문을 찾지 못했어요.`)); continue; }
+          for(const b of r.blocks){
+            let act = IO.matchActivity(d.activities, b);
+            let how;
+            if(act){ how = `운영계획과 연결 · ${act.periods.map(SGB.periodLabel).join('·') || '교시 미정'}`; }
+            else{
+              act = { id: uid('act'), area: IO.guessArea(r.title + ' ' + f.name + ' ' + b.name), date: b.date, name: b.name, periods: [], grades: [], sentences: [], custom: true };
+              d.activities.push(act); how = '운영계획에 없는 활동 → 새로 추가 (교시를 꼭 정해 주세요)';
+            }
+            let n = 0;
+            for(const t of b.sentences) if(!act.sentences.some(x => x.text === t)){ act.sentences.push({ id: uid('s'), text: t }); n++; }
+            act.src = f.name;
+            lines.push(h('li', h('b', `${fmtDate(b.date, 'short')} ${b.name}`), ` — 예시문 ${n}개 추가, ${how}`));
+          }
+        }catch(e){ lines.push(h('li', `${f.name}: ${e.message}`)); }
+      }
+      S.save(); modal('예시문을 읽었어요', h('ul', lines)); V.rerender();
+    }, true)));
+
+  const head = h('div.row', { style:{ margin:'28px 0 12px' } }, h('h2', { style:{ fontSize:'22px' } }, `${term}학기 활동`), h('span.spacer'),
+    termSeg(term, t => SGB.go('activities', { term: t })),
+    h('button.btn.sm', { onclick: () => editActivity(null, term) }, '+ 활동 추가'));
+  root.appendChild(head);
+  root.appendChild(h('p', { style:{ margin:'-4px 0 16px', color:'var(--steel)', fontSize:'14px' } },
+    `${d.settings.grade}학년에 해당하는 활동만 보여요. 교시가 틀리면 [고치기]로 바로잡아 주세요 — 출결 대조의 기준이에요.`));
+
+  for(const [area, tint] of [['자율','lavender'], ['자치','lavender'], ['진로','yellow']]){
+    const acts = d.activities.filter(a => a.area === area && termOf(a.date) === term && (!a.grades || !a.grades.length || a.grades.includes(+d.settings.grade)))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.periods[0]||0) - (b.periods[0]||0));
+    const withS = acts.filter(a => a.sentences.length).length;
+    root.appendChild(h('h3', { style:{ margin:'22px 0 10px', display:'flex', gap:'8px', alignItems:'center' } }, h('span.tag.' + tint, area + '활동'), h('span', { style:{ fontSize:'13px', color:'var(--steel)', fontWeight:'400' } }, `${acts.length}개 중 예시문 있는 활동 ${withS}개`)));
+    if(!acts.length) root.appendChild(h('p.muted', { style:{ color:'var(--stone)', fontSize:'14px' } }, '이 학기에 등록된 활동이 없어요.'));
+    for(const a of acts) root.appendChild(actCard(a));
+  }
+  root.appendChild(nextBtn('#assign', '다음: 문장 배정'));
+
+  function actCard(a){
+    const open = a.sentences.length > 0;
+    const body = h('div', { style:{ display: open ? 'block' : 'none', marginTop:'8px' } },
+      a.sentences.map((s, i) => h('div.sentence', h('span.n', i + 1),
+        h('textarea', { rows: 2, value: s.text, onchange: e => { s.text = e.target.value.trim(); if(!s.text) a.sentences = a.sentences.filter(x => x !== s); S.save(); } }),
+        h('span', { style:{ fontSize:'11.5px', color: neisBytes(s.text) > 330 ? 'var(--warn)' : 'var(--stone)', whiteSpace:'nowrap', marginTop:'2px' } }, `${s.text.length}자`),
+        h('button.btn.ghost.sm', { title:'이 예시문 삭제', onclick: () => { a.sentences = a.sentences.filter(x => x !== s); S.save(); V.rerender(); } }, '✕'))),
+      (() => { const ta = h('textarea', { rows: 3, placeholder:'예시문을 붙여넣으세요. 줄마다 1개씩 추가돼요.', style:{ marginTop:'8px' } });
+        return [ta, h('div.row', { style:{ marginTop:'6px' } }, h('button.btn.sm.dark', { onclick: () => {
+          const add = ta.value.split(/\r?\n/).map(x => x.trim()).filter(x => x.length > 5);
+          add.forEach(t => { if(!a.sentences.some(x => x.text === t)) a.sentences.push({ id: uid('s'), text: t }); });
+          S.save(); toast(`${add.length}개 추가했어요`); V.rerender(); } }, '예시문 추가'))]; })());
+    const warn = !a.periods.length ? h('span.tag.stop', '교시 미정') : null;
+    return h('div.act',
+      h('div.act-head',
+        h('b', a.name), warn, a.memo ? h('span.tag.check', { title: a.memo }, '확인 메모') : null,
+        h('span.meta', `${fmtDate(a.date)} · ${a.periods.length ? a.periods.map(SGB.periodLabel).join('·') : '교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
+        h('span.spacer'),
+        h('span.tag.' + (a.sentences.length ? 'ok' : 'gray'), `예시문 ${a.sentences.length}`),
+        h('button.btn.ghost.sm', { onclick: e => { const b = e.target.closest('.act').lastChild; b.style.display = b.style.display === 'none' ? 'block' : 'none'; } }, '펼치기'),
+        h('button.btn.ghost.sm', { onclick: () => editActivity(a, term) }, '고치기')),
+      a.memo ? h('p', { style:{ margin:'6px 0 0', fontSize:'12.5px', color:'var(--d-peach)' } }, '※ ' + a.memo) : null,
+      body);
+  }
+};
+function editActivity(a, term){
+  const d = S.d, isNew = !a;
+  a = a || { id: uid('act'), area:'자율', date: window.TERMS[term].start, name:'', periods: [], grades: [], sentences: [], custom: true };
+  const name = h('input', { type:'text', value: a.name, placeholder:'예: 정보통신 윤리교육' });
+  const date = h('input', { type:'date', value: a.date });
+  const area = sel(['자율','자치','진로'], a.area, () => {});
+  const P = ['조회','1','2','3','4','5','6','7','종례'];
+  const chosen = new Set(a.periods.map(String));
+  const chips = h('div.chips', P.map(p => { const c = h('span.chip' + (chosen.has(p) ? '.on' : ''), SGB.periodLabel(p)); c.onclick = () => { chosen.has(p) ? chosen.delete(p) : chosen.add(p); c.classList.toggle('on'); }; return c; }));
+  const grades = h('input', { type:'text', value: (a.grades || []).join(','), placeholder:'비우면 전 학년 (예: 2 또는 1,2)' });
+  modal(isNew ? '활동 추가' : '활동 고치기', h('div',
+    h('label.f', h('div.lab', h('b', '활동명')), name),
+    h('div.grid.g2', h('label.f', h('div.lab', h('b', '영역')), area), h('label.f', h('div.lab', h('b', '날짜')), date)),
+    h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '교시'), h('span.ask', '출결의 결시교시와 겹치면 문장을 넣지 않아요')), chips),
+    h('label.f', h('div.lab', h('b', '대상 학년')), grades)
+  ), [
+    !isNew ? { label:'활동 삭제', danger: true, run: async () => { if(!(await confirmBox('활동 삭제', `"${a.name}"과 예시문 ${a.sentences.length}개를 지울까요?`, '삭제'))) return false; d.activities = d.activities.filter(x => x !== a); S.save(); V.rerender(); } } : null,
+    { label:'취소' },
+    { label:'저장', primary: true, run: () => {
+      if(!name.value.trim() || !date.value){ toast('활동명과 날짜를 넣어 주세요'); return false; }
+      a.name = name.value.trim(); a.date = date.value; a.area = area.value;
+      a.periods = P.filter(p => chosen.has(p)).map(p => /^\d$/.test(p) ? +p : p);
+      a.grades = grades.value.split(/[,\s]+/).map(Number).filter(Boolean);
+      if(isNew) d.activities.push(a);
+      S.save(); V.rerender();
+    } }
+  ].filter(Boolean));
+}
+
+/* ════════ 4. 문장 배정 ════════ */
+V.assign = function(root, params){
+  const d = S.d;
+  const group = params.g === 'career' ? 'career' : 'jayul';
+  const term = +(params.term || d.settings.term);
+  const go = (g, t) => SGB.go('assign', { g, term: t });
+  root.appendChild(pageHead('준비하기 · 4단계', '문장 배정',
+    '출결과 대조해 그 시간에 있었던 학생에게만 예시문을 넣고, 같은 예시문이 몰리지 않도록 골고루 나눠요. 칸을 눌러 직접 넣고 뺄 수도 있어요.'));
+
+  const tabs = h('div.tabs', [['jayul', '자율·자치활동'], ['career', '진로활동']].map(([g, l]) => h('button' + (g === group ? '.on' : ''), { onclick: () => go(g, term) }, l)));
+  root.appendChild(tabs);
+
+  if(!d.students.length){ root.appendChild(h('div.empty', h('b', '명렬표가 먼저 필요해요'), h('a', { href:'#class' }, '우리 반 명렬표 올리기 →'))); return; }
+  const R = E.assign(group, term);
+
+  const limit = window.LIMITS[group].chars * 3;
+  const over = R.rows.filter(r => r.bytes > limit).length;
+  const checks = R.rows.reduce((n, r) => n + r.checks, 0);
+  const outs = R.rows.reduce((n, r) => n + Object.values(r.cells).filter(c => c.state === 'out').length, 0);
+
+  root.appendChild(h('div.row', { style:{ marginBottom:'16px' } },
+    termSeg(term, t => go(group, t)),
+    h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '활동당 예시문'),
+    h('div.seg', [1, 2, 3].map(n => h('button' + (+d.settings.perActivity === n ? '.on' : ''), { onclick: () => { d.settings.perActivity = n; S.save(); V.rerender(); } }, n + '개'))),
+    h('span.spacer'),
+    h('button.btn.sm', { onclick: () => { d.settings.seed = (+d.settings.seed || 1) + 1; S.save(); V.rerender(); toast('예시문 배정을 다시 섞었어요'); } }, '↻ 다시 섞기'),
+    h('button.btn.sm.dark', { onclick: () => exportCsv(R, group, term) }, '엑셀용 내려받기')));
+
+  // 요약
+  root.appendChild(h('div.grid.g5', { style:{ marginBottom:'16px' } },
+    stat(R.acts.length, '예시문 있는 활동'), stat(d.students.length, '학생'), stat(outs, '출결로 뺀 칸'),
+    stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '500자 초과 학생', over ? 'var(--err)' : null)));
+
+  // 출결 달 확인
+  const missing = R.months.filter(m => !m.have);
+  if(missing.length){
+    root.appendChild(h('div.callout.warn', h('span.ic', '!'), h('div',
+      h('p', h('b', '출결 파일이 없는 달: ' + missing.map(m => `${+m.m.slice(5)}월${m.future ? '(활동 예정)' : ''}`).join(', '))),
+      h('p', '이 달의 활동은 지금 모두 "참석"으로 계산돼 있어요. ', h('a', { href:'#attendance' }, '출결 올리기 →')))));
+  }
+  if(!R.acts.length){
+    root.appendChild(h('div.empty', h('b', '이 학기에 예시문이 있는 활동이 없어요'), h('a', { href:'#activities', onclick: e => { e.preventDefault(); SGB.go('activities', { term }); } }, '활동 예시문 넣기 →')));
+    return;
+  }
+
+  // 대조 격자
+  const legend = h('div.row', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 8px' } },
+    h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
+    h('span', h('span.cellmark.man', '✎'), ' 직접 바꿈'), h('span', h('span.cellmark.na', '?'), ' 확인 필요(교시 정보 부족)'),
+    h('span.spacer'), h('span', '칸을 누르면 넣음 ↔ 뺌이 바뀌어요'));
+  const thead = h('thead', h('tr', h('th', '번호'), h('th', '이름'),
+    R.acts.map(a => h('th.c', { title: `${a.name} · ${fmtDate(a.date)} ${a.periods.map(SGB.periodLabel).join('·')}` }, `${fmtDate(a.date, 'short').replace(/\(.\)/, '')}`, h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
+    h('th', '글자수')));
+  const tbody = h('tbody', R.rows.map(r => h('tr',
+    h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
+    R.acts.map(a => {
+      const c = r.cells[a.id];
+      const cls = c.manual ? 'man' : c.state === 'in' ? 'in' : c.state === 'out' ? 'out' : 'na';
+      const mark = c.manual ? (c.state === 'in' ? '✓' : '✕') : c.state === 'in' ? (c.picks.map(p => a.sentences.indexOf(p) + 1).join('·') || '✓') : c.state === 'out' ? '✕' : '?';
+      const tip = [a.name, c.why ? '출결: ' + c.why : '', c.manual ? '직접 바꿈 (다시 누르면 자동으로)' : '', c.picks.length ? `예시문 ${c.picks.map(p => a.sentences.indexOf(p) + 1).join(', ')}번` : ''].filter(Boolean).join('\n');
+      return h('td.c', { title: tip, onclick: () => toggle(r.student, a, c) }, h('span.cellmark.' + cls, String(mark)));
+    }),
+    h('td', { style:{ whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums', color: r.bytes > limit ? 'var(--err)' : 'var(--steel)', fontSize:'12.5px' } }, `${Math.ceil(r.bytes / 3)}자`)
+  )));
+  root.appendChild(h('div.card', { style:{ padding:'18px' } }, h('h2', { style:{ fontSize:'17px' } }, '출결 대조표'), legend,
+    h('div.tbl-wrap', h('table.tbl.mini-grid', thead, tbody))));
+
+  // 빠진 학생 목록 (근거)
+  const outList = [];
+  for(const r of R.rows) for(const a of R.acts){ const c = r.cells[a.id]; if(c.state !== 'in' || c.auto !== 'in') outList.push({ r, a, c }); }
+  if(outList.length){
+    root.appendChild(h('div.card', { style:{ marginTop:'16px' } }, h('h2', { style:{ fontSize:'17px' } }, `빠진 칸 근거 ${outList.length}건`),
+      h('p.sub', '어떤 출결 기록 때문에 뺐는지 보여 줘요. 학부모·학생 문의 때 그대로 확인할 수 있어요.'),
+      h('div.tbl-wrap', h('table.tbl', h('thead', h('tr', h('th', '학생'), h('th', '활동'), h('th', '활동 교시'), h('th', '출결'), h('th', '결과'))),
+        h('tbody', outList.map(({ r, a, c }) => h('tr', h('td', `${r.student.num} ${r.student.name}`), h('td', a.name), h('td', `${fmtDate(a.date, 'short')} ${a.periods.map(SGB.periodLabel).join('·')}`),
+          h('td', { style:{ fontSize:'13px' } }, c.why || '-'),
+          h('td', h('span.tag.' + (c.state === 'in' ? 'ok' : c.state === 'out' ? 'stop' : 'check'), c.manual ? (c.state === 'in' ? '직접 넣음' : '직접 뺌') : c.state === 'out' ? '뺌' : '확인 필요(지금은 뺌)')))))))));
+  }
+
+  // 결과
+  const L = window.LIMITS[group].chars;
+  root.appendChild(h('div.row', { style:{ margin:'28px 0 10px' } }, h('h2', { style:{ fontSize:'22px' } }, '학생별 완성 문장'), h('span.spacer'),
+    h('label', { style:{ fontSize:'13.5px', display:'flex', gap:'6px', alignItems:'center' } },
+      h('input', { type:'checkbox', checked: d.settings.ownFirst !== false, onchange: e => { d.settings.ownFirst = e.target.checked; S.save(); V.rerender(); } }), '개별 문장(임원·개인 특기사항)을 앞에')));
+  root.appendChild(h('p', { style:{ margin:'0 0 12px', color:'var(--steel)', fontSize:'14px' } },
+    '개별 문장은 [', h('a', { href: '#write-' + group }, group === 'career' ? '진로활동' : '자율·자치활동'), '] 작성 화면에서 학생별로 저장한 내용이 자동으로 붙어요.'));
+  root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl', h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '문장'), h('th', '분량'), h('th', ''))),
+    h('tbody', R.rows.map(r => h('tr',
+      h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
+      h('td.txt', !Object.values(r.cells).some(c => c.state === 'in') && R.acts.length >= 3 ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', '모든 활동 불참 — 사유 입력 필요 (예: 장기결석으로 활동 내용이 없음.)')) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, r.common] : h('span.muted', '(넣을 문장 없음)')),
+      h('td', { style:{ whiteSpace:'nowrap', fontSize:'12.5px', color: r.bytes > L * 3 ? 'var(--err)' : 'var(--steel)' } }, `${Math.ceil(r.bytes / 3)}/${L}자`, h('br'), `${r.bytes}B`),
+      h('td', h('button.btn.sm', { onclick: () => copyText(r.text) }, '복사'))))))));
+  root.appendChild(h('div.callout', { style:{ marginTop:'16px' } }, h('span.ic', '※'), h('div',
+    h('p', '분량은 NEIS 방식(한글 3Byte · 영문·숫자·공백 1Byte)으로 계산해 "자"로 바꿔 보여 줘요. 500자는 1,500Byte예요.'),
+    h('p', '예시문은 학교가 제공한 공통 문장이에요. 학생 개인의 참여 모습을 덧붙이면 "개별적 특성"이 더 잘 드러나요.'))));
+
+  function toggle(s, a, c){
+    const o = d.overrides[s.num] = d.overrides[s.num] || {};
+    if(c.manual) delete o[a.id];
+    else o[a.id] = c.state === 'in' ? 'out' : 'in';
+    S.save(); V.rerender(true);
+  }
+};
+function short(n){ n = n.replace(/교육|예방|및|\s/g, ''); return n.length > 6 ? n.slice(0, 6) + '…' : n; }
+function stat(v, label, color){ return h('div.card', { style:{ padding:'16px' } }, h('div.stat', h('b', { style: color ? { color } : null }, v), h('span', label))); }
+function exportCsv(R, group, term){
+  const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+  const lines = [['번호', '이름', '특기사항', '글자수(한글 환산)', 'Byte'].map(q).join(',')];
+  for(const r of R.rows) lines.push([r.student.num, r.student.name, r.text, Math.ceil(r.bytes / 3), r.bytes].map(q).join(','));
+  download(`${S.d.settings.grade}-${S.d.settings.cls}_${term}학기_${group === 'career' ? '진로' : '자율자치'}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+}
+})();

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>생활기록부 작성실</title>
+<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 활동 예시문을 학생별로 배정한다. 검정 상단 바와 왼쪽 메뉴, 각진 흰 화면에 파란색 하나를 쓰는 업무 도구 디자인.">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
+<link rel="stylesheet" href="css/style.css?v=20261208e">
+</head>
+<body>
+<header class="shell">
+  <button class="menu" id="menuBtn" aria-label="메뉴 열기">&#9776;</button>
+  <a class="shell-brand" href="#home"><span class="org">고덕중학교</span><span class="bar"></span><b>생활기록부 작성실</b></a>
+  <nav class="shell-links" aria-label="바로가기">
+    <a href="#write-seteuk" data-r="write-seteuk">작성하기</a>
+    <a href="#assign" data-r="assign">예시문 배정</a>
+    <a href="#guide" data-r="guide">기재 기준</a>
+  </nav>
+  <div class="shell-right">
+    <span class="ai-pill" id="aiPill" title="AI 연결 방식 — 누르면 설정으로"><i></i><span>AI 확인 중</span></span>
+  </div>
+</header>
+<div class="app">
+  <aside class="side" id="side">
+    <nav class="nav" aria-label="주 메뉴">
+      <a href="#home" data-r="home"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4v6.3H10V10H6v3.5H2.5z"/></svg>처음 화면</a>
+
+      <div class="nav-label">준비하기</div>
+      <a href="#class" data-r="class"><span class="step" data-step="class">1</span>우리 반 명렬표</a>
+      <a href="#attendance" data-r="attendance"><span class="step" data-step="attendance">2</span>출결 올리기</a>
+      <a href="#activities" data-r="activities"><span class="step" data-step="activities">3</span>활동 예시문</a>
+      <a href="#assign" data-r="assign"><span class="step" data-step="assign">4</span>문장 배정</a>
+
+      <div class="nav-label">AI와 함께 쓰기</div>
+      <a href="#write-seteuk" data-r="write-seteuk"><span class="dot sq sky"></span>교과 세특</a>
+      <a href="#write-haengteuk" data-r="write-haengteuk"><span class="dot sq peach"></span>행동특성 및 종합의견</a>
+      <a href="#write-club" data-r="write-club"><span class="dot sq mint"></span>동아리활동</a>
+      <a href="#write-jayul" data-r="write-jayul"><span class="dot sq lavender"></span>자율·자치활동</a>
+      <a href="#write-career" data-r="write-career"><span class="dot sq yellow"></span>진로활동</a>
+
+      <div class="nav-label">찾아보기</div>
+      <a href="#guide" data-r="guide"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3"/><path d="m5.8 9.2 1.6 1.6 3-3.2"/></svg>쉬운 기재 기준</a>
+      <a href="#search" data-r="search"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.6 3.6"/></svg>원문 검색</a>
+      <a href="#prefs" data-r="prefs"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2 4.5h12M2 11.5h12"/><circle cx="5.5" cy="4.5" r="1.6" fill="#fff"/><circle cx="10.5" cy="11.5" r="1.6" fill="#fff"/></svg>설정 · 백업</a>
+    </nav>
+    <div class="side-foot">
+      <b>2026학년도 · 2학년</b>
+      입력한 학생 정보는 이 컴퓨터 브라우저에만 저장돼요.
+    </div>
+  </aside>
+  <div class="main">
+    <main id="view" tabindex="-1"></main>
+  </div>
+</div>
+
+<script src="data/config.js?v=20261208e"></script>
+<script src="data/rules-excerpts.js?v=20261208e"></script>
+<script src="data/source-text.js?v=20261208e" defer></script>
+<script src="js/core.js?v=20261208e"></script>
+<script src="js/io.js?v=20261208e"></script>
+<script src="js/engine.js?v=20261208e"></script>
+<script src="js/ai.js?v=20261208e"></script>
+<script src="js/views-prep.js?v=20261208e"></script>
+<script src="js/views-write.js?v=20261208e"></script>
+<script src="js/views-guide.js?v=20261208e"></script>
+<script src="js/app.js?v=20261208e"></script>
+</body>
+</html>

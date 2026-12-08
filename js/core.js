@@ -1,0 +1,231 @@
+/* 생활기록부 작성실 — 공통 도구 (저장소·DOM·바이트 계산·알림) */
+(function(){
+'use strict';
+const KEY = 'sgb-archive.v1';
+
+/* ── 저장소: localStorage가 막혀 있으면 메모리로 대체 */
+let mem = null;
+function rawGet(){ try{ return localStorage.getItem(KEY); }catch(e){ return mem; } }
+function rawSet(v){ try{ localStorage.setItem(KEY, v); }catch(e){ mem = v; } }
+
+const DEFAULT = () => ({
+  v:1,
+  settings:{ grade:2, cls:12, term:2, perActivity:1, defaultTotal:3, seed:1,
+             ai:{ mode:'auto', model:'claude-opus-5-5', remember:false } },
+  students:[],            // {num, name, total:null|n, memo:''}
+  attendance:{ records:[], files:[] },  // records:{date,num,name,type,periods[],reason,src}
+  activities:[],          // {id, area, date, name, periods[], grades[], sentences[{id,text}], memo}
+  overrides:{},           // { num: { actId: 'in'|'out' } }
+  drafts:{}               // { area: { key: {fields, subject, subj, text, checks, at} } }
+});
+
+const S = {
+  data: null,
+  load(){
+    let d = null;
+    try{ d = JSON.parse(rawGet() || 'null'); }catch(e){ d = null; }
+    const base = DEFAULT();
+    if(!d || typeof d !== 'object') d = base;
+    // 빠진 키 채우기
+    for(const k of Object.keys(base)) if(d[k] === undefined) d[k] = base[k];
+    d.settings = Object.assign(base.settings, d.settings||{});
+    d.settings.ai = Object.assign(DEFAULT().settings.ai, d.settings.ai||{});
+    this.data = d; return d;
+  },
+  save(){ rawSet(JSON.stringify(this.data)); document.dispatchEvent(new CustomEvent('sgb:saved')); },
+  reset(){ this.data = DEFAULT(); this.save(); },
+  get d(){ return this.data || this.load(); }
+};
+
+/* API 키는 기본적으로 이 탭(sessionStorage)에만, '기억'을 켜면 localStorage */
+const KEYSTORE = {
+  get(){ try{ return sessionStorage.getItem('sgb-key') || localStorage.getItem('sgb-key') || ''; }catch(e){ return KEYSTORE._m||''; } },
+  set(v, remember){
+    try{
+      sessionStorage.setItem('sgb-key', v||'');
+      if(remember) localStorage.setItem('sgb-key', v||''); else localStorage.removeItem('sgb-key');
+    }catch(e){ KEYSTORE._m = v; }
+  }
+};
+
+/* ── DOM 도우미: h('div.card#id', {attrs}, children...) */
+function h(sel, attrs, ...kids){
+  const m = String(sel).match(/^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i) || [];
+  const el = document.createElement(m[1] || 'div');
+  (m[2]||'').replace(/([.#])([\w-]+)/g, (_, t, v) => { t === '.' ? el.classList.add(v) : (el.id = v); });
+  if(attrs !== null && attrs !== undefined && (typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs))){ kids.unshift(attrs); attrs = null; }
+  if(attrs) for(const [k, v] of Object.entries(attrs)){
+    if(v === undefined || v === null || v === false) continue;
+    if(k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if(k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if(k === 'html') el.innerHTML = v;            // 정적 템플릿 전용 (사용자/AI 텍스트 금지)
+    else if(k === 'value') el.value = v;
+    else if(k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  add(el, kids); return el;
+}
+function add(el, kids){
+  for(const k of kids.flat(Infinity)){
+    if(k === null || k === undefined || k === false) continue;
+    el.appendChild(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+function clear(el){ while(el.firstChild) el.removeChild(el.firstChild); return el; }
+
+/* 검색어 하이라이트 (안전하게 노드로) */
+function highlight(text, q){
+  const frag = document.createDocumentFragment();
+  if(!q){ frag.appendChild(document.createTextNode(text)); return frag; }
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  let last = 0, m;
+  while((m = re.exec(text))){
+    frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+    frag.appendChild(h('mark.hit', m[0]));
+    last = m.index + m[0].length;
+    if(m[0].length === 0) re.lastIndex++;
+  }
+  frag.appendChild(document.createTextNode(text.slice(last)));
+  return frag;
+}
+
+/* ── NEIS 바이트 계산: 한글 3, 영문·숫자·공백 1, 엔터 1 (기재요령 162쪽) */
+function neisBytes(s){
+  let b = 0;
+  for(const ch of String(s||'').replace(/\r\n/g, '\n')){
+    const c = ch.codePointAt(0);
+    b += c < 0x80 ? 1 : 3;
+  }
+  return b;
+}
+function limitBytes(chars){ return chars * 3; }
+
+/* ── 날짜 */
+function normDate(v){
+  if(v === null || v === undefined) return '';
+  if(typeof v === 'number'){ // 엑셀 일련번호
+    const d = new Date(Math.round((v - 25569) * 86400000));
+    return d.toISOString().slice(0,10);
+  }
+  const m = String(v).match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+  if(!m) return '';
+  return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+}
+function fmtDate(iso, style){
+  if(!iso) return '';
+  const [y, m, d] = iso.split('-');
+  const wd = '일월화수목금토'[new Date(+y, +m-1, +d).getDay()];
+  if(style === 'neis') return `${y}.${m}.${d}.`;
+  if(style === 'short') return `${+m}/${+d}(${wd})`;
+  return `${+m}월 ${+d}일(${wd})`;
+}
+function termOf(iso){
+  for(const [k, t] of Object.entries(window.TERMS)) if(iso >= t.start && iso <= t.end) return +k;
+  return 0;
+}
+/* '조회,1교시,2교시,' → ['조회','1','2'] / 종례 */
+function parsePeriods(s){
+  return String(s||'').split(/[,\s]+/).map(x => x.trim()).filter(Boolean)
+    .map(x => { const m = x.match(/^(\d+)\s*교시$/); return m ? m[1] : x; });
+}
+function periodLabel(p){ return /^\d+$/.test(String(p)) ? `${p}교시` : String(p); }
+
+/* ── 알림·모달 */
+let toastT;
+function toast(msg){
+  let t = $('.toast'); if(!t){ t = h('div.toast'); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400);
+}
+function modal(title, body, actions){
+  const bg = h('div.modal-bg');
+  const close = () => bg.remove();
+  const box = h('div.modal', {role:'dialog','aria-modal':'true'}, h('h2', title), body,
+    h('div.row.end', {style:{marginTop:'20px'}}, (actions||[{label:'닫기'}]).map(a =>
+      h('button.btn' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : ''), {onclick: async () => { if(a.run){ const r = await a.run(); if(r === false) return; } close(); }}, a.label))));
+  bg.appendChild(box);
+  bg.addEventListener('click', e => { if(e.target === bg) close(); });
+  document.addEventListener('keydown', function esc(e){ if(e.key === 'Escape'){ close(); document.removeEventListener('keydown', esc); } });
+  document.body.appendChild(bg);
+  return { close, box };
+}
+function confirmBox(title, msg, okLabel){
+  return new Promise(res => {
+    modal(title, h('p', {style:{margin:'0', color:'var(--slate)'}}, msg), [
+      {label:'취소', run:() => res(false)}, {label:okLabel || '확인', primary:true, run:() => res(true)}]);
+  });
+}
+async function copyText(s){
+  try{ await navigator.clipboard.writeText(s); toast('복사했어요'); return true; }
+  catch(e){
+    const ta = h('textarea', {style:{position:'fixed', opacity:'0'}}); ta.value = s; document.body.appendChild(ta);
+    ta.select(); let ok = false; try{ ok = document.execCommand('copy'); }catch(_){}
+    ta.remove(); toast(ok ? '복사했어요' : '복사하지 못했어요. 직접 선택해 복사해 주세요.'); return ok;
+  }
+}
+/* 내려받기: claude.ai 안에서는 downloads 기능, 안 되면 복사 창 */
+let dlP = null;
+function initDownloads(){
+  if(!dlP) dlP = (window.claude && typeof window.claude.use === 'function') ? window.claude.use('downloads').catch(() => null) : Promise.resolve(undefined);
+  return dlP;
+}
+async function download(name, text, type){
+  const inClaude = window.claude && typeof window.claude.use === 'function';
+  if(!inClaude){
+    const a = h('a', {href: URL.createObjectURL(new Blob([text], {type: type || 'application/json'})), download: name});
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    return;
+  }
+  const ns = await Promise.race([initDownloads(), new Promise(r => setTimeout(() => r(null), 4000))]);
+  if(ns){
+    try{ await ns.save({ filename: name, data: text }); return; }
+    catch(e){ if(e && /cancel|declin|abort/i.test(String(e.code || e.message))) return; }
+  }
+  const ta = h('textarea', { rows: 10, readonly: true }); ta.value = text;
+  modal('파일 대신 복사해서 저장하기', h('div',
+    h('p', { style:{ marginTop:0, color:'var(--slate)', fontSize:'14px' } }, `여기서는 파일을 바로 내려받을 수 없어요. 내용을 복사해 메모장에 붙여넣고 "${name}" 이름으로 저장해 주세요.`), ta),
+    [{ label:'복사', primary: true, run: () => { copyText(text); return false; } }, { label:'닫기' }]);
+}
+function pickFile(accept, multiple){
+  return new Promise(res => {
+    const i = h('input', {type:'file', accept, multiple: multiple || undefined, style:{display:'none'}});
+    i.addEventListener('change', () => { res(Array.from(i.files||[])); i.remove(); });
+    document.body.appendChild(i); i.click();
+  });
+}
+/* 파일 끌어놓기 영역 */
+function dropZone(title, sub, accept, onFiles, multiple){
+  const z = h('div.drop', {tabindex:'0', role:'button'}, h('b', title), h('span', sub));
+  const go = async () => { const f = await pickFile(accept, multiple); if(f.length) onFiles(f); };
+  z.addEventListener('click', go);
+  z.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
+  z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('over'); });
+  z.addEventListener('dragleave', () => z.classList.remove('over'));
+  z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('over'); const f = Array.from(e.dataTransfer.files||[]); if(f.length) onFiles(f); });
+  return z;
+}
+
+/* ── 시드 난수 (배정 섞기용) */
+function rng(seed){
+  let a = seed >>> 0 || 1;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function uid(p){ return (p||'id') + '-' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3); }
+
+/* 받침 ㅁ 으로 끝나는지 (명사형 종결 점검) */
+function endsNominal(sentence){
+  const s = sentence.replace(/[\s.)"'’”]+$/, '');
+  const ch = s.slice(-1); if(!ch) return true;
+  const c = ch.charCodeAt(0);
+  if(c < 0xAC00 || c > 0xD7A3) return true;
+  const jong = (c - 0xAC00) % 28;
+  if(jong === 16 || jong === 10) return true;               // 받침 ㅁ(~함, ~음, ~됨) · ㄻ(~이끎, ~앎)
+  return /(임|음|함|됨|봄|짐|김|림|움|줌|춤|함께)$/.test(s) || /(보임|드러남|돋보임)$/.test(s);
+}
+
+window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal };
+})();

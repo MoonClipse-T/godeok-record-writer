@@ -1,0 +1,357 @@
+/* AI와 함께 쓰기 — 5개 영역 작성 화면 */
+(function(){
+'use strict';
+const { S, h, clear, toast, modal, copyText, neisBytes } = SGB;
+const E = SGB_ENGINE, AI = SGB_AI;
+const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
+
+const TARGETS = { seteuk:[250, 350, 450], haengteuk:[180, 240, 290], club:[250, 350, 450], jayul:null, career:null };
+let lastPrompt = null, busy = null;
+
+V.write = function(root, params){
+  const d = S.d;
+  const area = params.area in window.AREAS ? params.area : 'seteuk';
+  const A = window.AREAS[area], F = window.FIELDS[area], LIM = window.LIMITS[area].chars;
+  const students = d.students.slice().sort((a, b) => a.num - b.num);
+  const num = params.s !== undefined && params.s !== '' ? +params.s : (params.s === '' ? -1 : (students[0] ? students[0].num : 0));
+  const student = students.find(s => s.num === num) || null;
+  const subject = area === 'seteuk' ? (params.subj || d.settings.lastSubject || '과학') : '';
+  const key = student ? (area === 'seteuk' ? `${student.num}|${subject}` : String(student.num)) : (area === 'seteuk' ? `_|${subject}` : '_');
+  const bucket = d.drafts[area] = d.drafts[area] || {};
+  const dr = bucket[key] = bucket[key] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' };
+  const save = () => { dr.at = new Date().toISOString(); S.save(); };
+  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined }, p); SGB.go('write-' + area, q); };
+  lastPrompt = null;
+
+  // 공통 예시문 (자율·자치 / 진로)
+  let common = '', commonBytes = 0;
+  if((area === 'jayul' || area === 'career') && student){
+    const R = E.assign(area, d.settings.term);
+    const row = R.rows.find(r => r.student.num === student.num);
+    if(row){ common = row.common; commonBytes = neisBytes(common); }
+  }
+  const ownLimitChars = (area === 'jayul' || area === 'career') ? Math.max(0, LIM - Math.ceil(commonBytes / 3) - 1) : LIM;
+
+  /* 머리 */
+  root.appendChild(h('header.ph',
+    h('div.crumbs', 'AI와 함께 쓰기 · ', h('span.tag.' + A.tint, A.name), ' · 입력: ', A.who),
+    h('h1', A.full), h('p.lead', A.lead)));
+
+  /* 학생 고르기 */
+  const idx = students.findIndex(s => s.num === num);
+  const bar = h('div.student-bar',
+    h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '학생'),
+    h('select', { onchange: e => nav({ s: e.target.value }) },
+      h('option', { value:'' }, students.length ? '선택 안 함 (연습용)' : '명렬표 없음 (연습용)'),
+      students.map(s => h('option', { value: s.num, selected: student && s.num === student.num || undefined }, `${s.num}번 ${s.name}${hasText(area, s, subject) ? ' ✓' : ''}`))),
+    h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].num }) }, '← 이전'),
+    h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].num }) }, '다음 →'),
+    h('span.spacer'),
+    h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, dr.at ? '저장됨 · ' + new Date(dr.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '입력하면 자동 저장돼요'));
+  root.appendChild(bar);
+  if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p', '명렬표를 올리면 학생별로 저장하며 이어서 쓸 수 있어요. ', h('a', { href:'#class' }, '명렬표 올리기 →'))));
+
+  /* 왼쪽: 입력 칸 */
+  const left = h('div');
+  left.appendChild(h('div.card', { style:{ padding:'18px 20px', marginBottom:'18px', background:'var(--surface-soft)' } },
+    h('h3', { style:{ fontSize:'14.5px', marginBottom:'8px' } }, '꼭 지킬 것'),
+    h('ul.must', { style:{ margin:0 } }, A.musts.map(m => h('li', m))),
+    h('a', { href:'#guide', onclick: e => { e.preventDefault(); SGB.go('guide', { a: area }); }, style:{ fontSize:'13px' } }, '이 영역 기재 기준 자세히 보기 →')));
+
+  if(area === 'seteuk'){
+    left.appendChild(h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '과목'), h('span.ask', '과목마다 확인할 칸이 달라져요')),
+      h('div.chips', Object.keys(window.SUBJECTS).map(k => h('span.chip' + (k === subject ? '.on' : ''), { onclick: () => { d.settings.lastSubject = k; S.save(); nav({ subj: k }); } }, k)))));
+  }
+  const tgts = TARGETS[area];
+  if(!dr.target) dr.target = tgts ? tgts[1] : Math.min(250, ownLimitChars);
+
+  for(const f of F){
+    if(f.type === 'subject'){ left.appendChild(subjectBox(subject, dr, save)); continue; }
+    left.appendChild(fieldEl(f, dr, save));
+  }
+
+  // 분량
+  if(tgts){
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '원하는 분량'), h('span.ask', `NEIS 한도 ${LIM}자`)),
+      h('div.seg', tgts.map(t => h('button' + (+dr.target === t ? '.on' : ''), { onclick: e => { dr.target = t; save(); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, `약 ${t}자`)))));
+  }else{
+    const sugg = Math.max(0, Math.min(ownLimitChars - 10, 200));
+    dr.target = Math.min(+dr.target || sugg, ownLimitChars) || sugg;
+    const inp = h('input', { type:'number', min: 50, max: ownLimitChars, step: 10, value: dr.target, style:{ width:'110px' }, onchange: e => { dr.target = Math.max(30, Math.min(ownLimitChars, +e.target.value)); save(); } });
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } },
+      h('div.lab', h('b', '개별 문장 분량'), h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자`)),
+      h('div.row', inp, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자 정도'))));
+  }
+
+  /* 오른쪽: 결과 */
+  const ta = h('textarea.result', { placeholder:'왼쪽 칸을 채우고 [AI로 초안 쓰기]를 눌러 보세요.\n\n직접 써 넣어도 되고, AI가 쓴 문장을 여기서 바로 고쳐도 돼요.', value: dr.text || '' });
+  const meterBar = h('i'); const meterTxt = h('div.meter-txt');
+  const lintBox = h('div.lint');
+  const notesBox = h('div');
+  const modeTag = h('span.tag.gray', AI.modeLabel());
+  const genBtn = h('button.btn.primary', { style:{ flex:'1' } }, dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
+  const refineIn = h('input', { type:'text', placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
+  const verify = h('div.verify',
+    h('b', { style:{ display:'block', marginBottom:'4px', color:'var(--d-yellow)' } }, '입력 전 확인 (기재요령 19쪽)'),
+    [['fact', '학생의 실제 수행과 다른 허위·과장 내용이 없어요'], ['rule', '기재요령 유의사항(금지 항목·명사형 종결 등)을 지켰어요'], ['mine', '교사인 내가 관찰한 사실로 직접 확인했어요']].map(([k, l]) =>
+      h('label', h('input', { type:'checkbox', checked: !!dr.checks[k], onchange: e => { dr.checks[k] = e.target.checked; save(); } }), h('span', l))));
+
+  const paper = h('div.paper',
+    h('div.paper-head', h('b', '완성 문장'), h('span.spacer', { style:{ flex:1 } }), modeTag),
+    ta,
+    h('div.meter', h('div.meter-bar', meterBar), meterTxt),
+    notesBox,
+    h('div', { style:{ padding:'0 16px 14px' } },
+      h('div.row', genBtn, h('button.btn', { onclick: () => doCopy() }, '복사')),
+      h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
+      h('div.chips', { style:{ marginTop:'8px' } }, ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q)))),
+    h('div', { style:{ borderTop:'1px solid var(--hair-soft)', padding:'10px 16px 0' } }, h('b', { style:{ fontSize:'13px', color:'var(--ink)' } }, '자동 점검'), lintBox),
+    verify,
+    h('div', { style:{ padding:'10px 16px', borderTop:'1px solid var(--hair-soft)' } },
+      h('button.btn.ghost.sm', { onclick: () => showPrompt() }, 'AI에게 보내는 내용 보기')));
+
+  const right = h('div.out-pane', paper);
+  if(common){
+    right.appendChild(h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
+      h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', `약 ${Math.ceil(commonBytes / 3)}자`)),
+      h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, common),
+      h('a', { href: '#assign', onclick: e => { e.preventDefault(); SGB.go('assign', { g: area }); }, style:{ fontSize:'12.5px' } }, '문장 배정에서 확인 →')));
+  }else if((area === 'jayul' || area === 'career') && student){
+    right.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginTop:'10px' } }, '배정된 공통 예시문이 없어요. ', h('a', { href:'#activities' }, '활동 예시문 넣기 →')));
+  }
+  if(area === 'career') right.appendChild(hopeBox(dr));
+
+  root.appendChild(h('div.writer', left, right));
+
+  /* 작성 현황 */
+  if(students.length){
+    root.appendChild(h('div.card', { style:{ marginTop:'28px' } }, h('h2', { style:{ fontSize:'17px' } }, '작성 현황'),
+      h('p.sub', area === 'seteuk' ? `${subject} 과목 기준` : '학생 이름을 누르면 바로 이동해요'),
+      h('div.chips', students.map(s => h('span.chip' + (student && s.num === student.num ? '.on' : ''), {
+        style: hasText(area, s, subject) && !(student && s.num === student.num) ? { background:'var(--t-mint)', borderColor:'transparent', color:'var(--d-mint)' } : null,
+        onclick: () => nav({ s: s.num }) }, `${s.num} ${s.name}`)))));
+  }
+
+  /* 동작 */
+  const refresh = () => {
+    const t = ta.value;
+    const b = neisBytes(t), L = ownLimitChars * 3;
+    const pct = L ? Math.min(100, b / L * 100) : 0;
+    meterBar.style.width = pct + '%';
+    meterBar.className = b > L ? 'over' : pct > 90 ? 'near' : '';
+    clear(meterTxt).append(
+      h('span', common ? `개별 ${Math.ceil(b / 3)}자 + 공통 ${Math.ceil(commonBytes / 3)}자` : `${t.replace(/\s/g, '').length}자 (공백 제외) · ${t.length}자 (공백 포함)`),
+      h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
+    const items = E.lint(t, area, { limitChars: ownLimitChars });
+    clear(lintBox);
+    if(!t.trim()) lintBox.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--stone)', margin:'6px 0' } }, '문장이 생기면 금지 표현·종결 어미·분량을 바로 점검해요.'));
+    else if(!items.length) lintBox.appendChild(h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요. 그래도 마지막 확인은 선생님 눈으로!')));
+    else for(const it of items) lintBox.appendChild(h('div.lint-item', h('span.tag.' + it.level, it.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', it.hit), h('small', it.why))));
+  };
+  let tmr;
+  ta.addEventListener('input', () => { dr.text = ta.value; clearTimeout(tmr); tmr = setTimeout(() => { save(); refresh(); }, 250); });
+  refresh();
+  renderNotes();
+
+  function renderNotes(){
+    clear(notesBox);
+    if(dr.notes) notesBox.appendChild(h('div.callout.warn', { style:{ margin:'0 16px 12px', fontSize:'13px' } }, h('span.ic', '!'), h('div', h('b', 'AI가 규칙 때문에 뺀 내용'), h('p', { style:{ whiteSpace:'pre-wrap' } }, dr.notes))));
+  }
+  function collect(){
+    const lines = [];
+    if(area === 'seteuk'){
+      lines.push(['과목', subject]);
+      const sj = window.SUBJECTS[subject];
+      lines.push(['이 과목에서 드러나야 할 특성', sj.focus]);
+      lines.push(['기재 관점', sj.group === 'arts' ? '성취수준의 특성, 실기능력, 교과적성, 참여도 및 태도 (체육·예술 교과)' : '성취기준에 따른 성취수준의 특성, 학습활동 참여도 및 태도, 활동 내역']);
+    }
+    for(const f of F){
+      if(f.type === 'subject'){
+        const sj = window.SUBJECTS[subject];
+        for(const it of sj.items){ const v = dr.subj[subject + ':' + it.id]; lines.push([`${subject} · ${it.label}`, Array.isArray(v) ? v.join(', ') : v]); }
+        continue;
+      }
+      if(f.type === 'officer'){ const t = officerText(dr.officer); if(t) lines.push(['임원 문구(이 문구를 그대로 문장 맨 앞에)', t]); continue; }
+      if(f.id === 'hope') continue;
+      if(f.type === 'select'){ if(f.id === 'semester' && dr.fields.semester === f.options[1]) lines.push(['형식', '(1학기), (2학기)로 나누어 각 학기 내용을 따로 쓰기. 입력 내용에서 학기를 구분할 수 없으면 구분하지 말 것']); continue; }
+      const v = dr.fields[f.id];
+      lines.push([f.label, Array.isArray(v) ? v.join(', ') : v]);
+    }
+    return lines;
+  }
+  function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
+  function makePrompt(extra){
+    return AI.buildPrompt({ area, targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra });
+  }
+  async function generate(){
+    const lines = collect();
+    if(!hasInput(lines)){ toast('왼쪽 칸을 하나 이상 채워 주세요'); return; }
+    const p = makePrompt();
+    await runAI(p, () => { lastPrompt = p; });
+  }
+  async function doRefine(ask){
+    ask = String(ask || '').trim();
+    if(!ask) return toast('어떻게 고칠지 적어 주세요');
+    if(!ta.value.trim()) return toast('먼저 문장을 만들어 주세요');
+    const base = lastPrompt || makePrompt();
+    await runAI(AI.refinePrompt(base, ta.value, ask), () => { refineIn.value = ''; });
+  }
+  async function runAI(prompt, after){
+    if(busy){ busy.abort(); }
+    const ctl = busy = new AbortController();
+    const old = ta.value;
+    genBtn.disabled = true; clear(genBtn).append(h('span.spin'), ' 쓰는 중…');
+    ta.readOnly = true;
+    try{
+      const out = await AI.run(prompt, { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } });
+      const r = AI.splitResult(out);
+      if(!r.text) throw new Error('빈 답이 왔어요. 다시 시도해 주세요.');
+      ta.value = r.text; dr.text = r.text; dr.notes = r.notes; dr.checks = {};
+      Array.from(verify.querySelectorAll('input')).forEach(i => i.checked = false);
+      save(); refresh(); renderNotes(); after && after();
+      toast('초안이 준비됐어요. 꼭 읽고 고쳐 주세요');
+    }catch(e){
+      ta.value = old;
+      if(!e.cancel && e.name !== 'AbortError') modal('AI 작성 실패', h('p', e.message), [{ label:'설정 열기', run: () => SGB.go('prefs') }, { label:'닫기', primary: true }]);
+    }finally{
+      if(busy === ctl) busy = null;
+      ta.readOnly = false; genBtn.disabled = false; clear(genBtn).append(dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
+      modeTag.textContent = AI.modeLabel();
+    }
+  }
+  genBtn.addEventListener('click', generate);
+  function doCopy(){
+    if(!ta.value.trim()) return toast('복사할 문장이 없어요');
+    const allChecked = ['fact', 'rule', 'mine'].every(k => dr.checks[k]);
+    const stop = E.lint(ta.value, area, { limitChars: ownLimitChars }).filter(x => x.level === 'stop');
+    if(!allChecked || stop.length){
+      modal('복사하기 전에', h('div',
+        stop.length ? h('div.callout.warn', h('span.ic', '!'), h('p', `입력 불가로 표시된 곳이 ${stop.length}건 있어요: `, stop.map(x => x.hit).join(' / '))) : null,
+        !allChecked ? h('p', '아래 "입력 전 확인" 3가지를 체크해 주세요. AI가 만든 글을 그대로 입력하는 것은 금지되어 있고(기재요령 19쪽), 허위·과장 여부와 유의사항 준수를 교사가 직접 확인해야 해요.') : null),
+        [{ label:'돌아가기' }, { label:'그래도 복사', run: () => copyText(ta.value) }]);
+      return;
+    }
+    copyText(ta.value);
+  }
+  function showPrompt(){
+    const p = lastPrompt || makePrompt();
+    const txt = AI.promptAsText(p, [{ role:'user', content: p.user }]);
+    modal('AI에게 보내는 내용', h('div',
+      h('p', { style:{ fontSize:'13.5px', color:'var(--slate)', marginTop:0 } }, '학생 이름·번호는 보내지 않아요. 명렬표의 이름이 입력 칸에 들어 있으면 ○○으로 바꿔서 보내요. 기재요령·연수자료 원문 발췌가 함께 전달돼 규칙을 지키도록 해요.'),
+      h('details.src', { open: true }, h('summary', '교사 입력 부분'), h('pre', p.user)),
+      h('details.src', h('summary', '작성 원칙 · 기재요령 원문'), h('pre', p.system))),
+      [{ label:'프롬프트 복사', run: () => { copyText(txt); return false; } }, { label:'닫기', primary: true }]);
+  }
+};
+
+function hasText(area, s, subject){
+  const b = S.d.drafts[area] || {};
+  const dr = b[area === 'seteuk' ? `${s.num}|${subject}` : String(s.num)];
+  return !!(dr && dr.text && dr.text.trim());
+}
+
+/* 입력 칸 하나 */
+function fieldEl(f, dr, save){
+  const lab = h('div.lab', h('b', f.label), f.ask ? h('span.ask', f.ask) : null);
+  const hint = f.hint ? h('div.hint', f.hint) : null;
+  if(f.type === 'chips'){
+    const cur = new Set(dr.fields[f.id] || []);
+    return h('div.f', { style:{ marginBottom:'18px' } }, lab, h('div.chips', f.options.map(o => {
+      const c = h('span.chip' + (cur.has(o) ? '.on' : ''), o);
+      c.onclick = () => { cur.has(o) ? cur.delete(o) : cur.add(o); c.classList.toggle('on'); dr.fields[f.id] = Array.from(cur); save(); };
+      return c;
+    })), hint);
+  }
+  if(f.type === 'select'){
+    const v = dr.fields[f.id] || f.options[0];
+    return h('div.f', { style:{ marginBottom:'18px' } }, lab, h('div.seg', f.options.map(o => h('button' + (o === v ? '.on' : ''), { onclick: e => { dr.fields[f.id] = o; save(); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, o))), hint);
+  }
+  if(f.type === 'officer') return officerEl(f, dr, save);
+  if(f.id === 'hope') return h('div');  // 진로: 오른쪽 희망분야 칸에서 따로 입력
+  const inp = f.type === 'area' ? h('textarea', { rows: 2, placeholder: f.ph ? '예) ' + f.ph : '' }) : h('input', { type:'text', placeholder: f.ph ? '예) ' + f.ph : '' });
+  inp.value = dr.fields[f.id] || '';
+  inp.addEventListener('input', () => { dr.fields[f.id] = inp.value; save(); });
+  if(f.type === 'area'){ const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.max(64, inp.scrollHeight + 2) + 'px'; }; inp.addEventListener('input', grow); setTimeout(grow, 0); }
+  return h('label.f', lab, inp, hint);
+}
+
+/* 교과별 확인 칸 */
+function subjectBox(subject, dr, save){
+  const sj = window.SUBJECTS[subject];
+  const box = h('div.subj-box',
+    h('div.row', h('span.tag.sky', subject), h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '교과별 확인 칸'),
+      h('span.tag.gray', sj.group === 'arts' ? '체육·예술 교과' : '일반 교과')),
+    h('p.focus', '이 과목에서 보이면 좋은 것: ' + sj.focus));
+  for(const it of sj.items){
+    const k = subject + ':' + it.id;
+    if(it.type === 'chips'){
+      const cur = new Set(dr.subj[k] || []);
+      box.appendChild(h('div.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', it.label)), h('div.chips', it.options.map(o => {
+        const c = h('span.chip' + (cur.has(o) ? '.on' : ''), o);
+        c.onclick = () => { cur.has(o) ? cur.delete(o) : cur.add(o); c.classList.toggle('on'); dr.subj[k] = Array.from(cur); save(); };
+        return c;
+      }))));
+    }else{
+      const ta = h('textarea', { rows: 2, placeholder: it.ph ? '예) ' + it.ph : '' });
+      ta.value = dr.subj[k] || '';
+      ta.addEventListener('input', () => { dr.subj[k] = ta.value; save(); });
+      box.appendChild(h('label.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', it.label)), ta));
+    }
+  }
+  if(sj.group === 'arts') box.appendChild(h('div.hint', '체육·예술(음악·미술) 교과는 성취수준의 특성, 실기능력, 교과적성, 참여도 및 태도 등을 문장으로 입력해요 (기재요령 102쪽).'));
+  return box;
+}
+
+/* 임원 문구 만들기 */
+function officerText(list){
+  return (list || []).filter(o => o.role).map(o => {
+    if(o.term === '기간 직접 입력') return `${o.label ? o.label + ' ' : ''}${o.scope} ${o.role}(${o.start || '____.__.__.'}-${o.end || '____.__.__.'})`;
+    const t = window.OFFICERS.terms[o.term] || {};
+    const termWord = o.term.startsWith('1년') ? '' : o.term.replace(/\(.*\)/, '') + ' ';
+    return `${termWord}${o.scope} ${o.role}(${t.start}-${t.end})`;
+  }).join(', ');
+}
+function officerEl(f, dr, save){
+  dr.officer = dr.officer || [];
+  const wrap = h('div.f', { style:{ marginBottom:'18px' } });
+  const draw = () => {
+    clear(wrap).append(h('div.lab', h('b', f.label), h('span.ask', f.ask)));
+    dr.officer.forEach((o, i) => {
+      const role = h('select', { onchange: e => { o.role = e.target.value === '기타(직접 입력)' ? '' : e.target.value; o.custom = e.target.value === '기타(직접 입력)'; save(); draw(); } },
+        window.OFFICERS.roles.map(r => h('option', { selected: (o.custom ? r === '기타(직접 입력)' : r === o.role) || undefined }, r)));
+      wrap.appendChild(h('div.row', { style:{ marginBottom:'8px', flexWrap:'nowrap' } },
+        h('select', { style:{ width:'auto' }, onchange: e => { o.term = e.target.value; save(); draw(); } }, Object.keys(window.OFFICERS.terms).concat(['기간 직접 입력']).map(t => h('option', { selected: t === o.term || undefined }, t))),
+        h('select', { style:{ width:'auto' }, onchange: e => { o.scope = e.target.value; save(); draw(); } }, window.OFFICERS.scopes.map(t => h('option', { selected: t === o.scope || undefined }, t))),
+        role,
+        o.custom ? h('input', { type:'text', value: o.role, placeholder:'직책명', style:{ width:'120px' }, onchange: e => { o.role = e.target.value.trim(); save(); draw(); } }) : null,
+        h('button.btn.ghost.sm', { onclick: () => { dr.officer.splice(i, 1); save(); draw(); } }, '✕')));
+      if(o.term === '기간 직접 입력') wrap.appendChild(h('div.row', { style:{ marginBottom:'8px' } },
+        h('input', { type:'text', value: o.label || '', placeholder:'학기 표기 (예: 2학기)', style:{ width:'150px' }, onchange: e => { o.label = e.target.value.trim(); save(); draw(); } }),
+        h('input', { type:'text', value: o.start || '', placeholder:'시작 2026.09.01.', style:{ width:'150px' }, onchange: e => { o.start = e.target.value.trim(); save(); draw(); } }),
+        h('span', '-'),
+        h('input', { type:'text', value: o.end || '', placeholder:'끝 2026.12.31.', style:{ width:'150px' }, onchange: e => { o.end = e.target.value.trim(); save(); draw(); } })));
+    });
+    wrap.appendChild(h('button.btn.sm', { onclick: () => { dr.officer.push({ term: '1학기', scope: '학급', role: '회장' }); save(); draw(); } }, '+ 임원 추가'));
+    const t = officerText(dr.officer);
+    if(t) wrap.appendChild(h('div.callout', { style:{ marginTop:'10px', marginBottom:0 } }, h('span.ic', '→'), h('div', h('b', t), h('p', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, '이 문구가 문장 맨 앞에 그대로 들어가요. 임원은 모두 3월 1일부터 입력, 임기 도중 그만두면 실제 종료일까지, 학기 중 새로 뽑힌 임원은 재선출일부터 (연수자료 26쪽).'))));
+    wrap.appendChild(h('div.hint', f.hint));
+  };
+  draw();
+  return wrap;
+}
+
+/* 진로 희망분야 (특기사항과 별도) */
+function hopeBox(dr){
+  const inp = h('input', { type:'text', value: dr.fields.hope || '', placeholder:'예) 생명과학분야(수의사)' });
+  const out = h('div', { style:{ fontSize:'13.5px', marginTop:'8px' } });
+  const show = () => { clear(out).append(h('span', { style:{ color:'var(--steel)' } }, 'NEIS 희망분야 칸: '), h('b', inp.value.trim() || '진로탐색 중임.')); };
+  inp.addEventListener('input', () => { dr.fields.hope = inp.value; S.save(); show(); });
+  show();
+  return h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
+    h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '진로희망분야 (특기사항과 별도 칸)'),
+    h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:'4px 0 8px' } }, '"분야", "직업", "분야(직업)" 중 하나. 정하지 못했으면 비워 두세요. 상급학교에는 제공되지 않아요.'),
+    inp, out, h('button.btn.sm', { style:{ marginTop:'8px' }, onclick: () => copyText(inp.value.trim() || '진로탐색 중임.') }, '희망분야 복사'));
+}
+
+V.officerText = officerText;
+})();

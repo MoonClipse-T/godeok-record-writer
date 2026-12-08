@@ -1,0 +1,228 @@
+/* 화면 전환 · 처음 화면 · 설정 */
+(function(){
+'use strict';
+const { S, KEYSTORE, h, clear, $, $$, toast, modal, confirmBox, download, pickFile, fmtDate } = SGB;
+const AI = SGB_AI, E = SGB_ENGINE, V = window.SGB_VIEWS;
+
+/* 운영계획 활동 심기 (처음 한 번 + 새로 추가된 계획만) */
+function seed(){
+  const d = S.d; d.seededIds = d.seededIds || [];
+  window.SCHEDULE_2026.forEach((x, i) => {
+    const id = 'sch-' + i;
+    if(d.seededIds.includes(id)) return;
+    d.activities.push({ id, area: x.area, date: x.date, name: x.name, periods: x.periods.slice(), grades: (x.grades || []).slice(), dept: x.dept, memo: x.memo || '', sentences: [] });
+    d.seededIds.push(id);
+  });
+  S.save();
+}
+
+/* ── 라우터 */
+/* 주소는 #이름 만 씀 (claude.ai 아티팩트 규칙). 세부 값(학생·학기 등)은 이 탭에 따로 기억 */
+let pending = null;
+function navStore(v){ try{ if(v === undefined) return JSON.parse(sessionStorage.getItem('sgb-nav') || 'null'); sessionStorage.setItem('sgb-nav', JSON.stringify(v)); }catch(e){ return null; } }
+function parse(){
+  let hh = decodeURIComponent(location.hash.slice(1));
+  let params = {};
+  if(hh.startsWith('/')){ const [path, qs] = hh.slice(1).split('?'); new URLSearchParams(qs || '').forEach((v, k) => params[k] = v); hh = path.split('/').filter(Boolean).join('-'); }
+  if(!hh) hh = 'home';
+  if(pending){ params = pending; pending = null; }
+  else if(!Object.keys(params).length){ const s = navStore(); if(s && s.h === hh) params = s.params || {}; }
+  navStore({ h: hh, params });
+  const [route, sub] = hh.split('-');
+  return { hh, route, sub, params };
+}
+SGB.go = (route, params) => {
+  pending = params || {};
+  if((location.hash.slice(1) || 'home') === route) render(false); else location.hash = '#' + route;
+};
+SGB.setParams = (params) => { const s = navStore() || {}; navStore({ h: s.h || 'home', params: Object.assign(s.params || {}, params) }); };
+function render(keepScroll){
+  const { hh, route, sub, params } = parse();
+  const view = $('#view');
+  const y = window.scrollY;
+  clear(view);
+  const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
+  const page = h('div.page' + (route === 'assign' || route === 'write' ? '.wide' : isHome ? '.home' : ''));
+  view.appendChild(page);
+  try{
+    if(route === 'write') V.write(page, Object.assign({ area: sub }, params));
+    else if(route === 'home') home(page);
+    else if(route === 'prefs') settings(page);
+    else if(V[route]) V[route](page, params);
+    else home(page);
+  }catch(e){
+    console.error(e);
+    page.appendChild(h('div.callout.warn', h('span.ic', '!'), h('div', h('b', '화면을 그리다 문제가 생겼어요. '), String(e.message || e))));
+  }
+  $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.r === hh));
+  $$('.shell-links a').forEach(a => a.classList.toggle('on', a.dataset.r === hh || (route === 'write' && a.dataset.r.startsWith('write-'))));
+  window.scrollTo(0, keepScroll === true ? y : 0);
+  $('#side').classList.remove('open');
+  steps(); pill();
+}
+V.rerender = (keep) => render(keep === undefined ? true : keep);
+
+function steps(){
+  const d = S.d;
+  const done = {
+    class: d.students.length > 0,
+    attendance: d.attendance.files.length > 0,
+    activities: d.activities.some(a => a.sentences.length),
+    assign: d.students.length > 0 && d.activities.some(a => a.sentences.length) && d.attendance.files.length > 0
+  };
+  const order = ['class', 'attendance', 'activities', 'assign'];
+  $$('.nav .step').forEach(s => { const k = s.dataset.step; s.classList.toggle('done', !!done[k]); s.textContent = done[k] ? '✓' : String(order.indexOf(k) + 1); });
+  return done;
+}
+function pill(){
+  const p = $('#aiPill'); if(!p) return;
+  const m = AI.mode();
+  p.classList.toggle('on', m !== 'copy');
+  p.lastChild.textContent = 'AI · ' + AI.modeLabel(m);
+  p.onclick = () => SGB.go('prefs');
+}
+
+/* ════════ 처음 화면 ════════ */
+function home(root){
+  const d = S.d, done = steps();
+  const nSent = d.activities.reduce((s, a) => s + a.sentences.length, 0);
+  const arrow = () => h('span', { 'aria-hidden':'true' }, '→');
+
+  // 1. 머리
+  root.appendChild(h('section.lede',
+    h('div',
+      h('p.eyebrow', '2026학년도 학교생활기록부 · 중학교'),
+      h('h1', '칸만 채우면,', h('br'), h('em', '기재요령에 맞는 문장'), '이', h('br'), '됩니다.')),
+    h('div',
+      h('p', '영역마다 꼭 필요한 것만 칸으로 물어요. AI가 기재요령 원문을 보며 초안을 쓰고, 선생님은 확인하고 다듬기만 하면 됩니다.'),
+      h('div.row',
+        h('a.btn.primary.lg', { href:'#write-seteuk' }, 'AI와 세특 쓰기', arrow()),
+        h('a.btn.lg', { href: done.class ? '#assign' : '#class' }, '예시문 배정하기', arrow())),
+      h('div.lede-facts',
+        h('div', h('b', String(d.students.length)), h('span', '우리 반 학생')),
+        h('div', h('b', String(d.attendance.records.length)), h('span', '출결 기록')),
+        h('div', h('b', String(nSent)), h('span', '활동 예시문'))))));
+
+  // 2. 영역
+  root.appendChild(h('section.band', h('div.wrap',
+    h('div.sec-head', h('h2', '어떤 영역을 쓰시나요?'), h('p', '영역마다 기재요령이 정한 글자 수와 꼭 들어갈 내용이 달라요. 고르면 그 영역에 맞는 칸이 열려요.')),
+    h('div.areas', Object.values(window.AREAS).map((a, i) => h('a.area', { href:'#write-' + a.key },
+      h('div.k', h('i.sq.' + a.tint), '0' + (i + 1), h('span.spacer'), window.LIMITS[a.key].chars + '자'),
+      h('h3', a.name), h('p', a.who), h('span.go', { 'aria-hidden':'true' }, '→')))))));
+
+  // 3. 배정 흐름
+  const st = [
+    ['class', '우리 반 명렬표', 'NEIS 학생명렬표 PDF를 그대로 올려요.', d.students.length ? `${d.students.length}명` : ''],
+    ['attendance', '월별 출결', '달마다 [월별 출결 현황] 엑셀을 올려요.', d.attendance.files.length ? `${d.attendance.records.length}건` : ''],
+    ['activities', '활동 예시문', '부서에서 받은 자율·자치·진로 예시문 파일을 올려요.', nSent ? `${nSent}문장` : ''],
+    ['assign', '문장 배정', '출결과 대조해 겹치지 않게 나눠요. 복사해서 NEIS에 붙여요.', '']
+  ];
+  root.appendChild(h('section.band.alt', h('div.wrap',
+    h('div.sec-head', h('h2', '자율·자치 / 진로 예시문 배정'), h('p', '고덕중 원칙 — 학생마다 겹치지 않게, 그날 그 교시에 없던 학생은 빼고.')),
+    h('div.flow', st.map(([k, t, s, v], i) => h('a', { href:'#' + k },
+      h('div.no', '0' + (i + 1), done[k] ? h('span.tag.ok', '완료' + (v ? ' · ' + v : '')) : h('span.muted', '할 일')),
+      h('h3', t), h('p', s)))))));
+
+  // 4. 쓰기 전에
+  root.appendChild(h('section.band', h('div.wrap',
+    h('div.sec-head', h('h2', '쓰기 전에 꼭 확인하세요'), h('p', h('a', { href:'#guide' }, '쉬운 기재 기준 전체 보기 →'))),
+    h('div.notice',
+      h('div.notice-row', h('span.lbl', 'AI 사용'), h('div', h('b', 'AI는 초안·윤문 보조로만 씁니다.'),
+        h('p', '기재요령 19쪽은 "AI를 활용하여 생성한 자료를 학교생활기록부의 서술형 항목에 그대로 입력하는 행위"를 금지합니다. 최종 입력 전에 허위·과장 여부와 유의사항 준수를 직접 확인해 주세요.'))),
+      h('div.notice-row', h('span.lbl', '개인정보'), h('div', h('b', '학생 정보는 이 브라우저에만 저장됩니다.'),
+        h('p', 'AI에게는 학생 이름·번호를 보내지 않고, 선생님이 적은 관찰 내용과 기재요령 원문만 보냅니다. 공용 컴퓨터라면 다 쓴 뒤 [설정 · 백업]에서 지워 주세요.'))),
+      h('div.notice-row', h('span.lbl', '처음이라면'), h('div', h('b', '3분이면 됩니다.'),
+        h('p', '어떤 내용은 쓰면 안 되는지부터 확인해요. ', h('a', { href:'#guide' }, '쉬운 기재 기준'), ' · ', h('a', { href:'#search' }, '원문 검색'))))))));
+
+  // 5. 바닥글
+  root.appendChild(h('footer.foot', h('div.wrap',
+    h('div', h('b', '생활기록부 작성실'), h('p', '고덕중학교 교사용 학교생활기록부 작성 도우미. 기재요령 원문을 근거로 초안을 돕고, 최종 판단과 입력은 선생님이 합니다.')),
+    h('div', h('b', '근거 자료'), h('p', '2026학년도 학교생활기록부 기재요령(중학교)'), h('p', '고덕중학교 학교생활기록부 연수자료 (2026.12.7.)')),
+    h('div', h('b', '바로가기'), h('p', h('a', { href:'#guide' }, '쉬운 기재 기준')), h('p', h('a', { href:'#search' }, '원문 검색')), h('p', h('a', { href:'#prefs' }, '설정 · 백업'))),
+    h('p.fine', '입력한 학생 정보는 서버로 보내지 않고 이 컴퓨터 브라우저에만 저장됩니다.'))));
+}
+
+/* ════════ 설정 ════════ */
+function settings(root){
+  const d = S.d, ai = d.settings.ai;
+  root.appendChild(V.pageHead('설정', '설정 · 백업', 'AI 연결 방식과 데이터 보관을 정해요.'));
+
+  const modes = [['auto', '자동', 'claude.ai에서 열면 Claude에 바로 연결, 아니면 API 키, 둘 다 없으면 AI 앱에 붙여넣기'], ['artifact', 'Claude 바로 연결', 'claude.ai에서 이 사이트를 열었을 때 (키 필요 없음)'], ['api', '내 Anthropic API 키', 'API 키로 Claude를 직접 호출'], ['copy', 'AI 앱에 붙여넣기 (ChatGPT · Gemini · Claude)', '평소 쓰는 AI 앱을 골라 두면, 프롬프트를 복사하고 그 앱을 열어 줘요. 답은 다시 붙여넣어 가져와요.']];
+  const appSeg = h('div.seg', Object.entries(AI.APPS).map(([k, a]) => h('button' + (k === AI.app() ? '.on' : ''), { onclick: () => { ai.app = k; S.save(); V.rerender(); } }, a.name)));
+  const keyIn = h('input', { type:'password', value: KEYSTORE.get(), placeholder:'sk-ant-…', autocomplete:'off' });
+  const rem = h('input', { type:'checkbox', checked: ai.remember });
+  root.appendChild(h('div.card',
+    h('h2', 'AI 연결'),
+    h('p.sub', '지금: ', h('b', AI.modeLabel())),
+    h('div', modes.map(([k, l, s]) => h('label', { style:{ display:'flex', gap:'10px', padding:'10px 0', borderTop:'1px solid var(--hair-soft)', cursor:'pointer' } },
+      h('input', { type:'radio', name:'aimode', checked: ai.mode === k, onchange: () => { ai.mode = k; S.save(); V.rerender(); } }),
+      h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, s))))),
+    h('div.callout', { style:{ marginTop:'10px', marginBottom:0 } }, h('span.ic', '↗'), h('div',
+      h('p', h('b', '내가 쓰는 AI 앱 '), appSeg),
+      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '"AI 앱에 붙여넣기" 방식에서 열어 줄 앱이에요. 휴대폰·태블릿에서는 설치된 앱으로 열려요. 작성 화면에서도 바꿀 수 있어요.'))),
+    h('hr.sep'),
+    h('div.grid.g2',
+      h('label.f', h('div.lab', h('b', 'API 키'), h('span.ask', '키는 Anthropic Console에서 발급')), keyIn,
+        h('div.hint', h('label', { style:{ display:'flex', gap:'6px', alignItems:'center' } }, rem, '이 컴퓨터에 기억하기 (끄면 탭을 닫을 때 지워져요)'))),
+      h('label.f', h('div.lab', h('b', '모델')), V.sel(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], ai.model, v => { ai.model = v; S.save(); }, v => ({ 'claude-opus-5-5':'Claude Opus 5.5 (가장 꼼꼼함)', 'claude-sonnet-5-5':'Claude Sonnet 5.5 (빠르고 균형)', 'claude-haiku-5-5':'Claude Haiku 5.5 (가장 빠름)' })[v]))),
+    h('div.row',
+      h('button.btn.dark', { onclick: () => { KEYSTORE.set(keyIn.value.trim(), rem.checked); ai.remember = rem.checked; S.save(); toast('저장했어요'); V.rerender(); } }, '키 저장'),
+      h('button.btn', { onclick: async e => {
+        const b = e.target; b.disabled = true; b.textContent = '확인 중…';
+        try{ const r = await AI.test(); toast('연결됐어요: ' + String(r).slice(0, 30)); }
+        catch(err){ if(!err.cancel) modal('연결 실패', h('p', err.message)); }
+        finally{ b.disabled = false; b.textContent = '연결 시험'; }
+      } }, '연결 시험')),
+    h('div.callout', { style:{ marginTop:'16px', marginBottom:0, fontSize:'13px' } }, h('span.ic', 'ⓘ'), h('p', 'API 키는 이 브라우저에만 저장되고 Anthropic 외의 곳으로 보내지 않아요. 사용량만큼 요금이 나가니 학교 공용 컴퓨터에서는 기억하기를 꺼 두세요.'))));
+
+  // 학급·데이터
+  const counts = `학생 ${d.students.length}명 · 출결 ${d.attendance.records.length}건 · 예시문 ${d.activities.reduce((s, a) => s + a.sentences.length, 0)}개 · 작성 문장 ${Object.values(d.drafts).reduce((s, b) => s + Object.values(b).filter(x => x.text).length, 0)}개`;
+  root.appendChild(h('div.card', { style:{ marginTop:'16px' } },
+    h('h2', '백업 · 옮기기'),
+    h('p.sub', counts),
+    h('p', { style:{ fontSize:'14px', color:'var(--slate)', marginTop:0 } }, '다른 컴퓨터에서 이어 쓰려면 백업 파일을 내려받아 그 컴퓨터에서 불러오세요. 예시문만 동료 선생님께 나눠 줄 수도 있어요(학생 정보 제외).'),
+    h('div.row',
+      h('button.btn.dark', { onclick: () => download(`생기부작성실_백업_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d, null, 1)) }, '전체 백업 내려받기'),
+      h('button.btn', { onclick: () => download(`활동예시문_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind:'activities', activities: d.activities.filter(a => a.sentences.length) }, null, 1)) }, '예시문만 내려받기 (공유용)'),
+      h('button.btn', { onclick: async () => {
+        const [f] = await pickFile('.json'); if(!f) return;
+        try{
+          const o = JSON.parse(await f.text());
+          if(o.kind === 'activities'){
+            let n = 0;
+            for(const a of o.activities){
+              let t = d.activities.find(x => x.id === a.id) || d.activities.find(x => x.date === a.date && SGB_IO.similar(x.name, a.name) > .6);
+              if(!t){ t = Object.assign({}, a, { sentences: [] }); d.activities.push(t); }
+              for(const s of a.sentences) if(!t.sentences.some(x => x.text === s.text)){ t.sentences.push(s); n++; }
+            }
+            S.save(); toast(`예시문 ${n}개를 더했어요`); V.rerender(); return;
+          }
+          if(!o.settings || !o.students) throw new Error('이 사이트의 백업 파일이 아니에요.');
+          if(!(await confirmBox('백업 불러오기', '지금 데이터를 백업 파일 내용으로 바꿀까요? 지금 내용은 사라져요.', '바꾸기'))) return;
+          S.data = o; S.save(); S.load(); toast('불러왔어요'); V.rerender(false);
+        }catch(e){ toast(e.message); }
+      } }, '불러오기'))));
+
+  root.appendChild(h('div.card', { style:{ marginTop:'16px', borderColor:'#f3c4c4' } },
+    h('h2', '모두 지우기'),
+    h('p.sub', '명렬표, 출결, 예시문, 작성한 문장, 저장한 API 키를 이 브라우저에서 모두 지워요. 되돌릴 수 없어요.'),
+    h('button.btn.danger', { onclick: async () => {
+      if(!(await confirmBox('모두 지우기', '이 브라우저에 저장된 모든 내용을 지울까요? 백업하지 않았다면 되돌릴 수 없어요.', '모두 지우기'))) return;
+      S.reset(); KEYSTORE.set('', false); seed(); toast('모두 지웠어요'); SGB.go('home');
+    } }, '모두 지우기')));
+
+  root.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--stone)', marginTop:'28px', lineHeight:1.7 } },
+    '근거 자료: 2026학년도 학교생활기록부 기재요령(중학교), 고덕중학교 교직원 연수 자료(2026. 12. 7.) 21~39쪽. PDF 읽기: pdf.js (Apache-2.0). 이 도구는 작성 보조 도구이며, 최종 책임과 판단은 입력하는 교사에게 있어요.'));
+}
+
+/* ── 시작 */
+function start(){
+  S.load(); seed();
+  AI.initArtifact().then(() => pill());
+  SGB.initDownloads();
+  window.addEventListener('hashchange', () => render(false));
+  $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
+  render(false);
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
