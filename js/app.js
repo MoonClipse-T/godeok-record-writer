@@ -45,11 +45,17 @@ function render(keepScroll){
     SGB.go('write-' + g, { t: route === 'activities' ? 'acts' : 'assign', term: params.term });
     return;
   }
+  // 예전 주소: 문장 은행은 이제 교과 세특·동아리·행특 화면 안의 ①~③ 탭
+  if(route === 'bank'){
+    const st = (S.d.bank.sets || []).find(x => x.id === params.set) || null;
+    SGB.go('write-' + (st ? st.area : 'seteuk'), { t: ['items', 'students', 'result'].includes(params.t) ? params.t : 'items', set: params.set, g: params.g, subj: st && st.subj ? st.subj : undefined });
+    return;
+  }
   const view = $('#view');
   const y = window.scrollY;
   clear(view);
   const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
-  const page = h('div.page' + (route === 'bank' || route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
+  const page = h('div.page' + (route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
   view.appendChild(page);
   try{
     if(route === 'write') V.write(page, Object.assign({ area: sub }, params));
@@ -123,7 +129,7 @@ function home(root){
     h('p.sub', '영역마다 꼭 필요한 것만 물어봐요. AI가 기재요령 원문을 보며 초안을 쓰고, 선생님은 확인하고 다듬기만 하면 돼요.'),
     h('div.cta',
       h('a.btn.primary.lg', { href:'#write-seteuk' }, 'AI와 세특 쓰기'),
-      h('a.btn.link', { href:'#bank' }, '같은 활동, 다른 표현 (문장 은행)')),
+      h('a.btn.link', { href:'#write-seteuk', onclick: e => { e.preventDefault(); SGB.go('write-seteuk', { t:'items' }); } }, '같은 활동, 다른 표현으로 쓰기')),
     h('div.hero-facts',
       h('span', '우리 반 ', h('b', d.students.length + '명')),
       h('span', '출결 기록 ', h('b', d.attendance.records.length + '건')),
@@ -449,7 +455,7 @@ function saveInfo(){
       ? h('p', '글자를 입력할 때마다 ', h('b', '이 컴퓨터의 이 브라우저'), '에 바로 저장돼요. 창을 닫거나 새로고침해도 그대로 남아 있어요. 서버로는 보내지 않아요.')
       : h('div.callout.warn', h('div', h('p', h('b', '이 브라우저가 저장을 막고 있어요. '), '새로고침하거나 창을 닫으면 쓴 내용이 사라져요. 지금 백업 파일을 내려받아 두세요.'))),
     h('ul.save-facts',
-      h('li', h('b', '지금 저장된 것'), h('span', `작성 문장 ${n}개 · 학생 ${d.students.length}명 · 문장 은행 ${d.bank.sets.length}묶음`)),
+      h('li', h('b', '지금 저장된 것'), h('span', `작성 문장 ${n}개 · 학생 ${d.students.length}명 · 같은 활동 표현 묶음 ${d.bank.sets.length}개`)),
       h('li', h('b', '마지막 저장'), h('span', st.lastSaved ? st.lastSaved.toLocaleString('ko-KR') : '이번에 연 뒤로는 아직 없음')),
       h('li', h('b', '저장 위치'), h('span', AI.inClaudeSite() ? 'Claude 버전 (claude.ai) 전용 저장 공간' : location.host + ' 주소 전용 저장 공간'))),
     h('div.callout', h('div',

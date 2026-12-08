@@ -21,7 +21,8 @@ V.write = function(root, params){
   const dr = bucket[key] = bucket[key] || { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' };
   const save = () => { dr.at = new Date().toISOString(); S.save(); };
   const twoPart = area === 'jayul' || area === 'career';
-  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined, t: twoPart ? 'write' : undefined }, p); SGB.go('write-' + area, q); };
+  const bankArea = area === 'seteuk' || area === 'club' || area === 'haengteuk';
+  const nav = (p) => { const q = Object.assign({ s: student ? student.num : '', subj: subject || undefined, t:'write' }, p); SGB.go('write-' + area, q); };
   lastPrompt = null;
 
   // 공통 예시문 (자율·자치 / 진로)
@@ -48,6 +49,17 @@ V.write = function(root, params){
     if(tab === 'assign'){ V.assign(root, { embed: area, term: params.term }); return; }
   }
 
+  /* 교과 세특 · 동아리 · 행특: ① 활동과 표현 → ② 학생별 고르기 → ③ 완성 문장 → ④ 한 명씩 쓰기 (엑셀 입력 양식과 같은 흐름) */
+  if(bankArea){
+    const mine = V.bankSets ? V.bankSets(area) : [];
+    const tab = ['items', 'students', 'result', 'write'].includes(params.t) ? params.t : (mine.length ? 'write' : 'items');
+    const cur = mine.find(x => x.id === params.set) || null;
+    const nVar = mine.reduce((n, x) => n + x.items.reduce((m, it) => m + it.vars.filter(v => String(v.text || '').trim()).length, 0), 0);
+    root.appendChild(h('div.tabs.step-tabs', [['items', '1', '활동과 표현', mine.length ? `표현 ${nVar}` : ''], ['students', '2', '학생별 고르기', ''], ['result', '3', '완성 문장', ''], ['write', '4', '한 명씩 쓰기', '']].map(([k, n, l, c]) =>
+      h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.num : '', subj: subject || undefined, set: cur ? cur.id : params.set, g: params.g }) }, h('span.step-n', n), l, c ? h('span.tab-n', c) : null))));
+    if(tab !== 'write'){ V.bank(root, { embed: area, t: tab, set: params.set, g: params.g, subj: subject }); return; }
+  }
+
   /* 학생 고르기 */
   const idx = students.findIndex(s => s.num === num);
   const bar = h('div.student-bar',
@@ -68,7 +80,7 @@ V.write = function(root, params){
     h('div.must-h', h('b', '꼭 지킬 것'), h('a', { href:'#guide', onclick: e => { e.preventDefault(); SGB.go('guide', { a: area }); } }, '기재 기준 자세히 →')),
     h('ul.must', A.musts.map(m => h('li', m))),
     window.SAME_ACT && window.SAME_ACT[area] ? h('div.must-same', h('b', '같은 활동을 한 학생이 여럿이면'), h('span', window.SAME_ACT[area].short),
-      window.SAME_ACT[area].bank ? h('a', { href:'#bank', onclick: e => { e.preventDefault(); SGB.go('bank', {}); } }, '문장 은행 →')
+      window.SAME_ACT[area].bank ? h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'items', subj: subject || undefined }); } }, '① 활동과 표현 →')
         : h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign' }); } }, '② 문장 배정 →')) : null));
   let secNo = 0;
   const secHead = (title, sub) => h('div.sec-h', h('span.sec-n', String(++secNo)), h('b', title), sub ? h('span', sub) : null);
@@ -157,19 +169,19 @@ V.write = function(root, params){
   function bankBox(){
     const got = student && V.bankFor ? V.bankFor(area, student.num, subject) : [];
     if(!got.length) return h('div.bank-hint', h('b', '같은 활동을 한 학생이 여럿이면'),
-      h('p', '활동마다 표현을 여러 개 만들어 두고 학생마다 다르게 고르는 '), h('a', { href:'#bank', onclick: e => { e.preventDefault(); SGB.go('bank', {}); } }, '문장 은행 →'));
+      h('p', '활동마다 표현을 여러 개 만들어 두고 학생마다 다르게 고르는 '), h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'items', subj: subject || undefined }); } }, '① 활동과 표현 →'));
     return h('div.card.bank-card', got.map(g => h('div.bank-got',
-      h('div.row', h('b', '문장 은행 조합'), h('span.tag.gray', V.bankSetLabel(g.set)), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(g.text) / 3)}자`)),
+      h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), h('span.tag.gray', V.bankSetLabel(g.set)), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(g.text) / 3)}자`)),
       h('p', g.text),
       h('div.row', { style:{ gap:'8px' } },
         h('button.btn.sm.dark', { onclick: () => {
           const cur = ta.value.trim();
           const put = t => { ta.value = t; dr.text = t; save(); refresh(); toast('완성 문장 칸에 넣었어요'); };
           if(!cur) return put(g.text);
-          modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '문장 은행 조합으로 바꿀까요, 지금 글 뒤에 붙일까요?'),
+          modal('완성 문장 칸에 이미 글이 있어요', h('p', { style:{ margin:0, color:'var(--slate)' } }, '고른 표현을 이어 붙인 문장으로 바꿀까요, 지금 글 뒤에 붙일까요?'),
             [{ label:'취소' }, { label:'뒤에 붙이기', run: () => put(cur + ' ' + g.text) }, { label:'바꾸기', primary: true, run: () => put(g.text) }]);
         } }, '완성 문장에 넣기'),
-        h('button.btn.ghost.sm', { onclick: () => SGB.go('bank', { set: g.set.id, t:'students', g: g.group.id }) }, '문장 은행에서 고치기')))));
+        h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + area, { t:'students', set: g.set.id, g: g.group.id, subj: subject || undefined }) }, '② 학생별 고르기에서 고치기')))));
   }
 
   root.appendChild(h('div.writer', left, right));

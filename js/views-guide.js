@@ -111,7 +111,7 @@ function sameAct(A){
     h('div.same-act-h', h('b', '같은 활동을 한 학생이 여럿일 때'), h('span', '기재요령: 개별적 특성이 드러나지 않는 활동실적의 단순한 나열식 입력은 지양')),
     h('ol', X.tips.map(t => h('li', t))),
     X.bank
-      ? h('button.btn.sm', { onclick: () => SGB.go('bank', {}) }, '문장 은행 열기 →')
+      ? h('button.btn.sm', { onclick: () => SGB.go('write-' + A.key, { t:'items' }) }, '① 활동과 표현 열기 →')
       : h('button.btn.sm', { onclick: () => SGB.go('write-' + A.key, { t:'assign' }) }, '② 문장 배정 열기 →'));
 }
 function src(keys){

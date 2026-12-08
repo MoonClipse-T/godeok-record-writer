@@ -213,7 +213,7 @@ V.mine = function(root, params){
       snap(); sents.splice(i, 0, { t: '', br: false }); drawBody();
       const t = body.querySelectorAll('.sent-ta')[i]; if(t) t.focus();
     }
-    const open = () => SGB.go('write-' + it.area, { s: it.num === null ? '' : it.num, subj: it.subj || undefined });
+    const open = () => SGB.go('write-' + it.area, { t:'write', s: it.num === null ? '' : it.num, subj: it.subj || undefined });
     editEl.appendChild(h('div.paper.mine-paper',
       h('div.paper-head', h('span.sq.' + A.tint), h('b', `${who(it)} · ${A.name}${it.subj ? ' · ' + it.subj : ''}`), h('span.spacer'), undoBtn, viewBtns),
       body,

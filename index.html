@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>생활기록부 작성실</title>
-<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 자율·자치·진로 예시문을 학생별로 배정한다(각 영역 화면 안의 탭). 문장 은행에서는 같은 활동을 A~P 여러 표현으로 써 두고 학생마다 다르게 골라 앞·뒤 개인 문장을 붙인다(엑셀 입력 양식 불러오기, AI 표현 만들기, 같은 문장 경고). 쓴 글을 한눈에 모아 보고 문장별로 고치거나 지우며, 맞춤법을 검사한다. 처음 들어오면 구독 중인 AI에 따라 연결 방법(기본 추천: Gemini 무료 API 키)을 안내하는 창이 뜬다. 각진 모서리와 가는 선의 IBM Carbon 계열 모양에 Apple 계열 움직임(누름 반응, 스프링 전환, 올라오는 창)을 더하고, 채도를 낮춘 남청·세이지·테라코타 색을 쓴다. 진한 반투명 상단 바와 밑줄 탭.">
+<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 자율·자치·진로 예시문을 학생별로 배정한다(각 영역 화면 안의 탭). 교과 세특·동아리·행특 화면 안의 ①~③ 탭에서는 같은 활동을 A~P 여러 표현으로 써 두고 학생마다 다르게 골라 이어 붙이고 개인 문장을 넣는다(엑셀 입력 양식 불러오기, AI 표현 만들기, 같은 문장 경고). ④ 탭에서 한 명씩 다듬는다. 쓴 글을 한눈에 모아 보고 문장별로 고치거나 지우며, 맞춤법을 검사한다. 처음 들어오면 구독 중인 AI에 따라 연결 방법(기본 추천: Gemini 무료 API 키)을 안내하는 창이 뜬다. 각진 모서리와 가는 선의 IBM Carbon 계열 모양에 Apple 계열 움직임(누름 반응, 스프링 전환, 올라오는 창)을 더하고, 채도를 낮춘 남청·세이지·테라코타 색을 쓴다. 진한 반투명 상단 바와 밑줄 탭.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
-<link rel="stylesheet" href="css/style.css?v=20261208s">
+<link rel="stylesheet" href="css/style.css?v=20261208t">
 </head>
 <body>
 <header class="shell">
@@ -17,7 +17,6 @@
   <nav class="shell-links" aria-label="바로가기">
     <a href="#write-seteuk" data-r="write-seteuk">작성하기</a>
     <a href="#mine" data-r="mine">내가 쓴 글</a>
-    <a href="#bank" data-r="bank">문장 은행</a>
     <a href="#guide" data-r="guide">기재 기준</a>
   </nav>
   <div class="shell-right">
@@ -41,8 +40,7 @@
       <a href="#write-jayul" data-r="write-jayul"><span class="ico-tile lavender" data-ico="jayul"></span>자율·자치활동</a>
       <a href="#write-career" data-r="write-career"><span class="ico-tile yellow" data-ico="career"></span>진로활동</a>
 
-      <div class="nav-label">모아 쓰고 고치기</div>
-      <a href="#bank" data-r="bank"><span class="ico-tile rose" data-ico="bank"></span>문장 은행</a>
+      <div class="nav-label">모아 보고 고치기</div>
       <a href="#mine" data-r="mine"><span class="ico-tile indigo" data-ico="mine"></span>내가 쓴 글 모아 보기</a>
 
       <div class="nav-label">찾아보기</div>
@@ -60,19 +58,19 @@
   </div>
 </div>
 
-<script src="data/config.js?v=20261208s"></script>
-<script src="data/rules-excerpts.js?v=20261208s"></script>
-<script src="data/source-text.js?v=20261208s" defer></script>
-<script src="js/core.js?v=20261208s"></script>
-<script src="js/io.js?v=20261208s"></script>
-<script src="js/engine.js?v=20261208s"></script>
-<script src="js/ai.js?v=20261208s"></script>
-<script src="js/spell.js?v=20261208s"></script>
-<script src="js/views-prep.js?v=20261208s"></script>
-<script src="js/views-write.js?v=20261208s"></script>
-<script src="js/views-mine.js?v=20261208s"></script>
-<script src="js/views-bank.js?v=20261208s"></script>
-<script src="js/views-guide.js?v=20261208s"></script>
-<script src="js/app.js?v=20261208s"></script>
+<script src="data/config.js?v=20261208t"></script>
+<script src="data/rules-excerpts.js?v=20261208t"></script>
+<script src="data/source-text.js?v=20261208t" defer></script>
+<script src="js/core.js?v=20261208t"></script>
+<script src="js/io.js?v=20261208t"></script>
+<script src="js/engine.js?v=20261208t"></script>
+<script src="js/ai.js?v=20261208t"></script>
+<script src="js/spell.js?v=20261208t"></script>
+<script src="js/views-prep.js?v=20261208t"></script>
+<script src="js/views-write.js?v=20261208t"></script>
+<script src="js/views-mine.js?v=20261208t"></script>
+<script src="js/views-bank.js?v=20261208t"></script>
+<script src="js/views-guide.js?v=20261208t"></script>
+<script src="js/app.js?v=20261208t"></script>
 </body>
 </html>
