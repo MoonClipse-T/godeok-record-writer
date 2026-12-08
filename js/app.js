@@ -147,33 +147,91 @@ function settings(root){
   const d = S.d, ai = d.settings.ai;
   root.appendChild(V.pageHead('설정', '설정 · 백업', 'AI 연결 방식과 데이터 보관을 정해요.'));
 
-  const modes = [['auto', '자동', 'claude.ai에서 열면 Claude에 바로 연결, 아니면 API 키, 둘 다 없으면 AI 앱에 붙여넣기'], ['artifact', 'Claude 바로 연결', 'claude.ai에서 이 사이트를 열었을 때 (키 필요 없음)'], ['api', '내 Anthropic API 키', 'API 키로 Claude를 직접 호출'], ['copy', 'AI 앱에 붙여넣기 (ChatGPT · Gemini · Claude)', '평소 쓰는 AI 앱을 골라 두면, 프롬프트를 복사하고 그 앱을 열어 줘요. 답은 다시 붙여넣어 가져와요.']];
+  const modes = [
+    ['api', 'AI 바로 연결 (Gemini · ChatGPT · Claude)', '내 키를 한 번 넣어 두면, 사이트에서 [AI로 초안 쓰기]를 누를 때 바로 답을 받아요. 복사·붙여넣기가 필요 없어요.'],
+    ['copy', 'AI 앱에 붙여넣기', '키 없이 쓰는 방법이에요. 프롬프트를 복사해 AI 앱에 붙여넣고, 답을 다시 붙여넣어 가져와요.'],
+    ['auto', '자동', 'claude.ai에서 열면 Claude에, 키가 있으면 바로 연결, 둘 다 없으면 붙여넣기'],
+    ['artifact', 'Claude 바로 연결 (claude.ai에서 열었을 때)', 'claude.ai 안에서 이 사이트를 열면 키 없이 Claude가 연결돼요.']];
+  const P = AI.PROVIDERS, cur = AI.provider();
   const appSeg = h('div.seg', Object.entries(AI.APPS).map(([k, a]) => h('button' + (k === AI.app() ? '.on' : ''), { onclick: () => { ai.app = k; S.save(); V.rerender(); } }, a.name)));
-  const keyIn = h('input', { type:'password', value: KEYSTORE.get(), placeholder:'sk-ant-…', autocomplete:'off' });
+
+  // 회사 고르기
+  const provSeg = h('div.seg', Object.entries(P).map(([k, x]) => h('button' + (k === cur ? '.on' : ''), { onclick: () => { ai.provider = k; S.save(); V.rerender(); } },
+    x.name, KEYSTORE.get(k) ? ' ✓' : '')));
+  const X = P[cur];
+  const keyIn = h('input', { type:'password', value: KEYSTORE.get(cur), placeholder: X.keyHint, autocomplete:'off', spellcheck:'false' });
   const rem = h('input', { type:'checkbox', checked: ai.remember });
+  ai.models = ai.models || {};
+  const modelSel = h('select', { onchange: e => { ai.models[cur] = e.target.value; S.save(); } });
+  const fillModels = (list) => {
+    const curM = AI.modelOf(cur);
+    const opts = X.models.map(([id, l]) => ({ id, label: l }));
+    (list || []).forEach(m => { if(!opts.some(o => o.id === m.id)) opts.push(m); });
+    if(!opts.some(o => o.id === curM)) opts.unshift({ id: curM, label: curM });
+    SGB.clear(modelSel).append(...opts.map(o => h('option', { value: o.id, selected: o.id === curM }, o.label)));
+  };
+  fillModels();
+  const status = h('div', { style:{ fontSize:'13px', marginTop:'10px', minHeight:'20px' } });
+  const saveAndTest = async (btn) => {
+    const key = keyIn.value.trim();
+    if(!key){ toast('키를 붙여넣어 주세요'); keyIn.focus(); return; }
+    KEYSTORE.set(key, rem.checked, cur); ai.remember = rem.checked; ai.provider = cur;
+    if(ai.mode === 'copy') ai.mode = 'api';
+    S.save();
+    btn.disabled = true; btn.textContent = '연결 확인 중…';
+    status.style.color = 'var(--steel)'; status.textContent = `${X.name}에 시험 문장을 보내는 중이에요…`;
+    try{
+      const r = await AI.test(cur, key);
+      status.style.color = 'var(--d-mint)'; status.textContent = `연결됐어요 — ${X.name} 답: "${String(r).trim().slice(0, 30)}". 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 바로 써 줘요.`;
+      fillModels(); pill();
+    }catch(err){
+      if(err.kind === 'key'){ KEYSTORE.set('', false, cur); }   // 틀린 키는 남기지 않음
+      status.style.color = 'var(--err)'; status.textContent = err.message + (err.kind === 'key' ? ' (저장하지 않았어요)' : '');
+      pill();
+    }finally{ btn.disabled = false; btn.textContent = '저장하고 연결 시험'; }
+  };
+  const loadModels = async (btn) => {
+    const key = keyIn.value.trim() || KEYSTORE.get(cur);
+    if(!key){ toast('키를 먼저 넣어 주세요'); return; }
+    btn.disabled = true;
+    try{ const list = await AI.listModels(cur, key); fillModels(list); toast(`쓸 수 있는 모델 ${list.length}개를 불러왔어요`); }
+    catch(err){ status.style.color = 'var(--err)'; status.textContent = err.message; }
+    finally{ btn.disabled = false; }
+  };
+
   root.appendChild(h('div.card',
     h('h2', 'AI 연결'),
     h('p.sub', '지금: ', h('b', AI.modeLabel())),
-    h('div', modes.map(([k, l, s]) => h('label', { style:{ display:'flex', gap:'10px', padding:'10px 0', borderTop:'1px solid var(--hair-soft)', cursor:'pointer' } },
+    h('div', modes.map(([k, l, sub]) => h('label', { style:{ display:'flex', gap:'12px', padding:'12px 0', borderTop:'1px solid var(--hair)', cursor:'pointer' } },
       h('input', { type:'radio', name:'aimode', checked: ai.mode === k, onchange: () => { ai.mode = k; S.save(); V.rerender(); } }),
-      h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, s))))),
-    h('div.callout', { style:{ marginTop:'10px', marginBottom:0 } }, h('span.ic', '↗'), h('div',
-      h('p', h('b', '내가 쓰는 AI 앱 '), appSeg),
-      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '"AI 앱에 붙여넣기" 방식에서 열어 줄 앱이에요. 휴대폰·태블릿에서는 설치된 앱으로 열려요. 작성 화면에서도 바꿀 수 있어요.'))),
+      h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, sub)))))));
+
+  // 바로 연결 카드
+  root.appendChild(h('div.card', { style:{ marginTop:'16px', borderTop:'3px solid var(--blue)' } },
+    h('div.row', { style:{ alignItems:'baseline' } }, h('h2', 'AI 바로 연결하기'), h('span.spacer'), provSeg),
+    h('p.sub', '평소 쓰는 AI를 고르고 키를 한 번만 넣어 두세요. ChatGPT·Gemini 앱에 로그인한 계정을 다른 사이트가 그대로 쓸 수는 없어서, 각 회사가 공식으로 주는 "API 키"로 연결해요.'),
+    h('div.grid.g2', { style:{ alignItems:'start', gap:'28px' } },
+      h('div',
+        h('ol.steps', X.steps.map(t => h('li', h('div', { style:{ fontSize:'14px', color:'var(--charcoal)' } }, t)))),
+        h('div.row', { style:{ marginTop:'14px' } }, h('a.btn', { href: X.keyUrl, target:'_blank', rel:'noopener' }, `키 만드는 곳 열기 (${X.keyPage}) ↗`)),
+        h('div.callout', { style:{ marginTop:'16px', marginBottom:0, fontSize:'13px' } }, h('p', X.cost))),
+      h('div',
+        h('label.f', h('div.lab', h('b', `${X.name} API 키`), h('span.ask', X.keyHint)), keyIn,
+          h('div.hint', h('label', { style:{ display:'flex', gap:'8px', alignItems:'center' } }, rem, '이 컴퓨터에 기억하기 (끄면 탭을 닫을 때 지워져요)'))),
+        h('label.f', h('div.lab', h('b', '모델'), h('button.btn.ghost.sm', { type:'button', onclick: e => { e.preventDefault(); loadModels(e.currentTarget); } }, '내 키로 쓸 수 있는 모델 불러오기')), modelSel),
+        h('div.row',
+          h('button.btn.primary', { onclick: e => saveAndTest(e.currentTarget) }, '저장하고 연결 시험'),
+          KEYSTORE.get(cur) ? h('button.btn', { onclick: () => { KEYSTORE.set('', false, cur); toast(`${X.name} 키를 지웠어요`); V.rerender(); } }, '키 지우기') : null),
+        status)),
     h('hr.sep'),
-    h('div.grid.g2',
-      h('label.f', h('div.lab', h('b', 'API 키'), h('span.ask', '키는 Anthropic Console에서 발급')), keyIn,
-        h('div.hint', h('label', { style:{ display:'flex', gap:'6px', alignItems:'center' } }, rem, '이 컴퓨터에 기억하기 (끄면 탭을 닫을 때 지워져요)'))),
-      h('label.f', h('div.lab', h('b', '모델')), V.sel(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], ai.model, v => { ai.model = v; S.save(); }, v => ({ 'claude-opus-5-5':'Claude Opus 5.5 (가장 꼼꼼함)', 'claude-sonnet-5-5':'Claude Sonnet 5.5 (빠르고 균형)', 'claude-haiku-5-5':'Claude Haiku 5.5 (가장 빠름)' })[v]))),
-    h('div.row',
-      h('button.btn.dark', { onclick: () => { KEYSTORE.set(keyIn.value.trim(), rem.checked); ai.remember = rem.checked; S.save(); toast('저장했어요'); V.rerender(); } }, '키 저장'),
-      h('button.btn', { onclick: async e => {
-        const b = e.target; b.disabled = true; b.textContent = '확인 중…';
-        try{ const r = await AI.test(); toast('연결됐어요: ' + String(r).slice(0, 30)); }
-        catch(err){ if(!err.cancel) modal('연결 실패', h('p', err.message)); }
-        finally{ b.disabled = false; b.textContent = '연결 시험'; }
-      } }, '연결 시험')),
-    h('div.callout', { style:{ marginTop:'16px', marginBottom:0, fontSize:'13px' } }, h('span.ic', 'ⓘ'), h('p', 'API 키는 이 브라우저에만 저장되고 Anthropic 외의 곳으로 보내지 않아요. 사용량만큼 요금이 나가니 학교 공용 컴퓨터에서는 기억하기를 꺼 두세요.'))));
+    h('p', { style:{ fontSize:'13px', color:'var(--steel)', margin:0, lineHeight:1.7 } },
+      `키는 이 브라우저에만 저장되고 ${X.org} 서버 말고는 어디에도 보내지 않아요. AI에는 학생 이름·번호 대신 ○○이 가고, 선생님이 적은 관찰 내용과 기재요령 원문만 가요. 학교 공용 컴퓨터에서는 [이 컴퓨터에 기억하기]를 꺼 두세요.`)));
+
+  // 붙여넣기 앱
+  root.appendChild(h('div.card', { style:{ marginTop:'16px' } },
+    h('h3', '붙여넣기 방식에서 열 AI 앱'),
+    h('p', { style:{ fontSize:'13px', color:'var(--steel)', margin:'4px 0 12px' } }, '키 없이 쓸 때 열어 줄 앱이에요. 휴대폰·태블릿에서는 설치된 앱으로 열려요.'),
+    appSeg));
 
   // 학급·데이터
   const counts = `학생 ${d.students.length}명 · 출결 ${d.attendance.records.length}건 · 예시문 ${d.activities.reduce((s, a) => s + a.sentences.length, 0)}개 · 작성 문장 ${Object.values(d.drafts).reduce((s, b) => s + Object.values(b).filter(x => x.text).length, 0)}개`;
@@ -208,7 +266,7 @@ function settings(root){
     h('p.sub', '명렬표, 출결, 예시문, 작성한 문장, 저장한 API 키를 이 브라우저에서 모두 지워요. 되돌릴 수 없어요.'),
     h('button.btn.danger', { onclick: async () => {
       if(!(await confirmBox('모두 지우기', '이 브라우저에 저장된 모든 내용을 지울까요? 백업하지 않았다면 되돌릴 수 없어요.', '모두 지우기'))) return;
-      S.reset(); KEYSTORE.set('', false); seed(); toast('모두 지웠어요'); SGB.go('home');
+      S.reset(); KEYSTORE.clearAll(); seed(); toast('모두 지웠어요'); SGB.go('home');
     } }, '모두 지우기')));
 
   root.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--stone)', marginTop:'28px', lineHeight:1.7 } },

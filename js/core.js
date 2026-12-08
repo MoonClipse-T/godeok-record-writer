@@ -38,14 +38,19 @@ const S = {
 };
 
 /* API 키는 기본적으로 이 탭(sessionStorage)에만, '기억'을 켜면 localStorage */
+/* AI 키: 회사별로 따로 보관 (anthropic은 예전 이름 'sgb-key' 그대로) */
 const KEYSTORE = {
-  get(){ try{ return sessionStorage.getItem('sgb-key') || localStorage.getItem('sgb-key') || ''; }catch(e){ return KEYSTORE._m||''; } },
-  set(v, remember){
+  _m: {},
+  name(p){ return !p || p === 'anthropic' ? 'sgb-key' : 'sgb-key-' + p; },
+  get(p){ const n = KEYSTORE.name(p); try{ return sessionStorage.getItem(n) || localStorage.getItem(n) || ''; }catch(e){ return KEYSTORE._m[n] || ''; } },
+  set(v, remember, p){
+    const n = KEYSTORE.name(p);
     try{
-      sessionStorage.setItem('sgb-key', v||'');
-      if(remember) localStorage.setItem('sgb-key', v||''); else localStorage.removeItem('sgb-key');
-    }catch(e){ KEYSTORE._m = v; }
-  }
+      if(v) sessionStorage.setItem(n, v); else sessionStorage.removeItem(n);
+      if(remember && v) localStorage.setItem(n, v); else localStorage.removeItem(n);
+    }catch(e){ KEYSTORE._m[n] = v; }
+  },
+  clearAll(){ ['anthropic', 'gemini', 'openai'].forEach(p => KEYSTORE.set('', false, p)); }
 };
 
 /* ── DOM 도우미: h('div.card#id', {attrs}, children...) */

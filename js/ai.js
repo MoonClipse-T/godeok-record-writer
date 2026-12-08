@@ -11,11 +11,49 @@ function initArtifact(){
   samplePromise = window.claude.use('sample').then(f => (sampleFn = f || null)).catch(() => null);
   return samplePromise;
 }
+/* 키로 바로 연결하는 AI (구독 계정은 다른 사이트에 연결할 수 없어, 각 회사가 공식으로 주는 API 키를 씀) */
+const PROVIDERS = {
+  gemini: {
+    name:'Gemini', org:'Google', keyUrl:'https://aistudio.google.com/apikey', keyPage:'Google AI Studio', keyHint:'AIza로 시작하는 키',
+    models:[['gemini-flash-latest', 'Gemini Flash · 빠름, 무료 한도 넉넉 (추천)'], ['gemini-pro-latest', 'Gemini Pro · 더 꼼꼼함 (무료 한도 적음)']],
+    steps:['아래 [키 만드는 곳 열기]를 눌러 Google AI Studio에 평소 쓰는 구글 계정으로 로그인해요. 학교 구글 계정은 관리자가 막아 둔 경우가 있어 개인 계정이 편해요.',
+      '[API 키 만들기(Create API key)]를 누르면 AIza로 시작하는 키가 나와요.',
+      '키를 복사해 아래 칸에 붙여넣고 [저장하고 연결 시험]을 눌러요.'],
+    cost:'카드 등록 없이 무료 사용량 안에서 쓸 수 있어요. 무료 사용분은 Google이 서비스 개선에 쓸 수 있어서, 학생을 알아볼 수 있는 내용(이름은 자동으로 ○○ 처리)은 적지 않는 게 좋아요.'
+  },
+  openai: {
+    name:'ChatGPT', org:'OpenAI', keyUrl:'https://platform.openai.com/api-keys', keyPage:'OpenAI Platform', keyHint:'sk-로 시작하는 키',
+    models:[['gpt-5-mini', 'GPT-5 mini · 빠르고 저렴 (추천)'], ['gpt-5', 'GPT-5 · 더 꼼꼼함']],
+    steps:['ChatGPT 유료 구독(Plus)과 API는 따로예요. 아래 [키 만드는 곳 열기]로 OpenAI Platform에 ChatGPT와 같은 계정으로 로그인해요.',
+      'Billing에서 크레딧을 먼저 충전해요(최소 5달러). 충전하지 않으면 키가 있어도 동작하지 않아요.',
+      'API keys에서 [Create new secret key]를 누르고, 나온 키(sk-로 시작)를 복사해 아래 칸에 붙여넣어요.'],
+    cost:'쓴 만큼 충전금에서 빠져요. 문장 한 번 쓰는 데 몇 원 정도예요. API로 보낸 내용은 OpenAI가 학습에 쓰지 않아요.'
+  },
+  anthropic: {
+    name:'Claude', org:'Anthropic', keyUrl:'https://console.anthropic.com/settings/keys', keyPage:'Claude Console', keyHint:'sk-ant-로 시작하는 키',
+    models:[['claude-sonnet-5-5', 'Claude Sonnet 5.5 · 빠르고 균형 (추천)'], ['claude-opus-5-5', 'Claude Opus 5.5 · 가장 꼼꼼함'], ['claude-haiku-5-5', 'Claude Haiku 5.5 · 가장 빠름']],
+    steps:['Claude 유료 구독(Pro)과 API는 따로예요. 아래 [키 만드는 곳 열기]로 Claude Console에 로그인해요.',
+      'Billing에서 크레딧을 충전해요.',
+      'API Keys에서 [Create Key]를 누르고, 나온 키(sk-ant-로 시작)를 복사해 아래 칸에 붙여넣어요.'],
+    cost:'쓴 만큼 충전금에서 빠져요. API로 보낸 내용은 Anthropic이 학습에 쓰지 않아요.'
+  }
+};
+function provider(){
+  const ai = S.d.settings.ai;
+  if(PROVIDERS[ai.provider]) return ai.provider;
+  return KEYSTORE.get('anthropic') ? 'anthropic' : 'gemini';   // 예전에 Claude 키를 넣어 둔 경우 그대로
+}
+function modelOf(p){
+  const ai = S.d.settings.ai; ai.models = ai.models || {};
+  if(ai.models[p]) return ai.models[p];
+  if(p === 'anthropic' && ai.model) return ai.model;
+  return PROVIDERS[p].models[0][0];
+}
 function mode(){
   const m = S.d.settings.ai.mode;
   if(m !== 'auto') return m;
   if(sampleFn) return 'artifact';
-  if(KEYSTORE.get()) return 'api';
+  if(KEYSTORE.get(provider())) return 'api';
   return 'copy';
 }
 /* 붙여넣기로 쓰는 AI 앱 (휴대폰·태블릿에서는 링크가 설치된 앱으로 열림) */
@@ -29,7 +67,8 @@ function app(){ return APPS[S.d.settings.ai.app] ? S.d.settings.ai.app : 'chatgp
 function modeLabel(m){
   m = m || mode();
   if(m === 'copy') return APPS[app()].name + ' 앱에 붙여넣기';
-  return { artifact:'Claude 연결됨', api:'내 API 키', auto:'자동' }[m];
+  if(m === 'api') return PROVIDERS[provider()].name + ' 바로 연결';
+  return { artifact:'Claude 연결됨', auto:'자동' }[m];
 }
 
 /* 학생 이름 가리기 */
@@ -100,6 +139,95 @@ function splitResult(t){
   return { text: parts[0].replace(/\s*\n+\s*/g, ' ').trim(), notes };
 }
 
+/* ── 회사별 직접 호출 (키는 그 회사 서버로만 감) */
+function fail(msg, kind){ return Object.assign(new Error(msg), { kind }); }
+function httpFail(p, status, msg, code){
+  const n = PROVIDERS[p].name;
+  msg = String(msg || '');
+  if(status === 401 || /api key not valid|invalid.*(api key|x-api-key)|incorrect api key/i.test(msg)) return fail(`${n} 키가 올바르지 않아요. 키를 다시 복사해 붙여넣어 주세요.`, 'key');
+  if(status === 404 || code === 'model_not_found' || /not found|does not exist|not supported for generateContent/i.test(msg)) return fail(`지금 고른 모델을 쓸 수 없어요: ${msg}`, 'model');
+  if(code === 'insufficient_quota' || /insufficient_quota|credit balance|billing/i.test(msg)) return fail(`${n} 계정에 충전된 크레딧이 없어요. ${PROVIDERS[p].keyPage}의 Billing에서 충전한 뒤 다시 시도해 주세요.`, 'billing');
+  if(status === 429) return fail(p === 'gemini' ? '무료 사용 한도에 잠시 걸렸어요. 1분쯤 뒤 다시 누르거나, 설정에서 Gemini Flash를 골라 주세요.' : '요청이 많아 잠시 막혔어요. 1분쯤 뒤 다시 시도해 주세요.', 'rate');
+  if(status === 403) return fail(`${n}가 이 키의 사용을 막았어요(${msg}). 학교 계정이라면 개인 계정으로 키를 만들어 보세요.`, 'key');
+  return fail(`${n} 오류(${status}): ${msg}`);
+}
+async function postJSON(url, headers, body, signal){
+  let res;
+  try{ res = await fetch(url, { method:'POST', signal, headers: Object.assign({ 'content-type':'application/json' }, headers), body: JSON.stringify(body) }); }
+  catch(e){ if(e.name === 'AbortError') throw e; throw fail('AI 서버에 연결하지 못했어요. 인터넷 연결이나 학교 방화벽을 확인해 주세요.', 'net'); }
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+async function callProvider(p, key, model, system, messages, signal){
+  if(p === 'gemini'){
+    const contents = messages.map(x => ({ role: x.role === 'assistant' ? 'model' : 'user', parts:[{ text: x.content }] }));
+    const { res, data } = await postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      { 'x-goog-api-key': key }, { systemInstruction:{ parts:[{ text: system }] }, contents, generationConfig:{ maxOutputTokens: 8192 } }, signal);
+    if(!res.ok){ const e = data.error || {}; throw httpFail(p, res.status, e.message || e.status, e.status); }
+    const c = (data.candidates || [])[0];
+    if(!c){ throw fail('Gemini가 이 요청에 답하지 않았어요' + (data.promptFeedback && data.promptFeedback.blockReason ? ` (${data.promptFeedback.blockReason})` : '') + '. 입력 내용을 확인해 주세요.'); }
+    const text = ((c.content && c.content.parts) || []).filter(x => !x.thought).map(x => x.text || '').join('');
+    if(!text.trim()) throw fail(c.finishReason === 'MAX_TOKENS' ? 'Gemini가 답을 끝까지 쓰지 못했어요. 다시 한 번 눌러 주세요.' : `Gemini가 빈 답을 보냈어요(${c.finishReason || '이유 없음'}). 다시 눌러 주세요.`);
+    return text;
+  }
+  if(p === 'openai'){
+    const { res, data } = await postJSON('https://api.openai.com/v1/chat/completions',
+      { authorization: 'Bearer ' + key }, { model, messages: [{ role:'system', content: system }].concat(messages), max_completion_tokens: 8000 }, signal);
+    if(!res.ok){ const e = data.error || {}; throw httpFail(p, res.status, e.message, e.code); }
+    const ch = (data.choices || [])[0] || {};
+    const text = (ch.message && ch.message.content) || '';
+    if(ch.message && ch.message.refusal) throw fail('ChatGPT가 이 요청에 답하지 않았어요. 입력 내용을 확인해 주세요.');
+    if(!text.trim()) throw fail(ch.finish_reason === 'length' ? 'ChatGPT가 답을 끝까지 쓰지 못했어요. 다시 한 번 눌러 주세요.' : 'ChatGPT가 빈 답을 보냈어요. 다시 눌러 주세요.');
+    return text;
+  }
+  const { res, data } = await postJSON('https://api.anthropic.com/v1/messages',
+    { 'x-api-key': key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
+    { model, max_tokens: 4000, system, messages }, signal);
+  if(!res.ok){ const e = data.error || {}; throw httpFail(p, res.status, e.message, e.type); }
+  if(data.stop_reason === 'refusal') throw fail('Claude가 이 요청에 답하지 않았어요. 입력 내용을 확인해 주세요.');
+  return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+}
+/* 모델 목록 (모델 이름이 바뀌어도 키로 쓸 수 있는 것을 찾아 고름) */
+async function listModels(p, key){
+  let res, data;
+  try{
+    if(p === 'gemini') res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers:{ 'x-goog-api-key': key } });
+    else if(p === 'openai') res = await fetch('https://api.openai.com/v1/models', { headers:{ authorization:'Bearer ' + key } });
+    else res = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers:{ 'x-api-key': key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' } });
+  }catch(e){ throw fail('AI 서버에 연결하지 못했어요. 인터넷 연결이나 학교 방화벽을 확인해 주세요.', 'net'); }
+  data = await res.json().catch(() => ({}));
+  if(!res.ok){ const e = data.error || {}; throw httpFail(p, res.status, e.message || e.status, e.code || e.type); }
+  const ver = id => { const m = String(id).match(/(\d+(?:[.-]\d+)?)/); return m ? parseFloat(m[1].replace('-', '.')) : 0; };
+  const bad = /(audio|realtime|tts|transcribe|image|imagen|veo|embed|search|live|vision|instruct|codex|computer|robotics|aqa|nano|deep-research|moderation|whisper|dall|babbage|davinci|-\d{4}-\d{2}-\d{2}$)/i;
+  let list;
+  if(p === 'gemini') list = (data.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !bad.test(m.name)).map(m => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name }));
+  else if(p === 'openai') list = (data.data || []).filter(m => /^(gpt-\d|o\d)/.test(m.id) && !bad.test(m.id)).map(m => ({ id: m.id, label: m.id }));
+  else list = (data.data || []).map(m => ({ id: m.id, label: m.display_name || m.id }));
+  return list.sort((a, b) => ver(b.id) - ver(a.id) || a.id.localeCompare(b.id));
+}
+function pickModel(p, list){
+  const pref = { gemini: [/flash-latest/, /flash(?!.*lite)/, /pro/], openai: [/^gpt-\d+(\.\d+)?-mini$/, /^gpt-\d+(\.\d+)?$/, /mini/], anthropic: [/sonnet/, /opus/, /haiku/] }[p];
+  for(const r of pref){ const m = list.find(x => r.test(x.id)); if(m) return m.id; }
+  return list[0] && list[0].id;
+}
+async function callWithFallback(p, key, system, messages, signal){
+  const model = modelOf(p);
+  try{ return await callProvider(p, key, model, system, messages, signal); }
+  catch(e){
+    // OpenAI는 키가 틀리면 브라우저가 읽을 수 없는 오류를 돌려줘서 '연결 실패'처럼 보임 → 모델 목록으로 진짜 이유 확인
+    if(e.kind === 'net' && p === 'openai'){
+      try{ await listModels(p, key); }catch(e2){ if(e2.kind !== 'net') throw e2; }
+      throw e;
+    }
+    if(e.kind !== 'model') throw e;
+    const next = pickModel(p, await listModels(p, key));
+    if(!next || next === model) throw e;
+    const ai = S.d.settings.ai; ai.models = ai.models || {}; ai.models[p] = next; S.save();
+    SGB.toast(`모델을 ${next}(으)로 바꿔 다시 시도해요`);
+    return callProvider(p, key, next, system, messages, signal);
+  }
+}
+
 /* ── 호출 */
 async function run(prompt, opts){
   // prompt: {system, user} 또는 {system, messages}
@@ -118,23 +246,9 @@ async function run(prompt, opts){
     }
   }
   if(m === 'api'){
-    const key = KEYSTORE.get();
-    if(!key) throw new Error('설정에서 API 키를 먼저 입력해 주세요.');
-    const call = async (version) => fetch('https://api.anthropic.com/v1/messages', {
-      method:'POST', signal: opts.signal,
-      headers:{ 'content-type':'application/json', 'x-api-key': key, 'anthropic-version': version, 'anthropic-dangerous-direct-browser-access':'true' },
-      body: JSON.stringify({ model: S.d.settings.ai.model || 'claude-opus-5-5', max_tokens: 4000, system: prompt.system, messages })
-    });
-    let res = await call('2023-06-01');
-    let data = await res.json().catch(() => ({}));
-    if(!res.ok){
-      const msg = (data.error && data.error.message) || res.status;
-      if(res.status === 401) throw new Error('API 키가 올바르지 않아요. 설정에서 다시 확인해 주세요.');
-      if(res.status === 429) throw new Error('요청 한도에 걸렸어요. 잠시 뒤 다시 시도해 주세요.');
-      throw new Error('API 오류: ' + msg);
-    }
-    if(data.stop_reason === 'refusal') throw new Error('AI가 이 요청에 답하지 않았어요. 입력 내용을 확인해 주세요.');
-    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    const p = provider(), key = KEYSTORE.get(p);
+    if(!key) throw new Error(`설정에서 ${PROVIDERS[p].name} 키를 먼저 넣어 주세요.`);
+    const text = await callWithFallback(p, key, prompt.system, messages, opts.signal);
     if(opts.onText) opts.onText(text);
     return text;
   }
@@ -170,7 +284,8 @@ function copyFlow(prompt, messages){
       h('div.callout.info', h('span.ic', 'ⓘ'), h('div',
         h('p', '1) 아래 버튼을 누르면 프롬프트가 복사되고 AI가 새 창(휴대폰·태블릿은 앱)으로 열려요. 대화창에 붙여넣기(Ctrl+V) 하세요.'),
         h('p', '2) AI가 쓴 문장을 복사해 아래 칸에 붙여넣고 [가져오기]를 누르세요.'),
-        h('p', '학생 이름은 ○○으로 가려져 있어요. AI 앱 설정에서 "대화를 학습에 사용"을 꺼 두기를 권해요.'))),
+        h('p', '학생 이름은 ○○으로 가려져 있어요. AI 앱 설정에서 "대화를 학습에 사용"을 꺼 두기를 권해요.'),
+        h('p', h('b', '복사·붙여넣기 없이 쓰려면 '), h('a', { href:'#prefs', onclick: () => { if(!done){ done = true; reject(Object.assign(new Error('취소했어요.'), { cancel: true })); } if(m) m.close(); } }, '설정에서 AI 바로 연결 켜기 →')))),
       actRow,
       h('details.src', h('summary', '프롬프트 내용 보기'), h('pre', full)),
       h('label.f', { style:{ marginTop:'14px' } }, h('div.lab', h('b', 'AI 답변 붙여넣기')), ta)
@@ -181,10 +296,10 @@ function copyFlow(prompt, messages){
     m.box.parentNode.addEventListener('click', e => { if(e.target === m.box.parentNode && !done){ done = true; reject(Object.assign(new Error('취소했어요.'), { cancel: true })); } });
   });
 }
-async function test(){
-  const r = await run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
-  return r;
+async function test(p, key){
+  if(p && key) return callWithFallback(p, key, '짧게 답하세요.', [{ role:'user', content:'"연결 확인"이라고만 답하세요.' }]);
+  return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, app, initArtifact, mode, modeLabel, buildPrompt, refinePrompt, splitResult, run, mask, test, promptAsText };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, mode, modeLabel, buildPrompt, refinePrompt, splitResult, run, mask, test, promptAsText };
 })();
