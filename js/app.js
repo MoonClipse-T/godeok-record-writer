@@ -3,6 +3,7 @@
 'use strict';
 const { S, KEYSTORE, h, clear, $, $$, toast, modal, confirmBox, download, pickFile, fmtDate } = SGB;
 const AI = SGB_AI, E = SGB_ENGINE, V = window.SGB_VIEWS;
+const CLAUDE_URL = 'https://claude.ai/artifact/9ogRCPPiq94zXgyM1YQHNb';   // claude.ai에 올린 Claude 버전
 
 /* 운영계획 활동 심기 (처음 한 번 + 새로 추가된 계획만) */
 function seed(){
@@ -42,7 +43,7 @@ function render(keepScroll){
   const y = window.scrollY;
   clear(view);
   const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
-  const page = h('div.page' + (route === 'assign' || route === 'write' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
+  const page = h('div.page' + (route === 'assign' || route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
   view.appendChild(page);
   try{
     if(route === 'write') V.write(page, Object.assign({ area: sub }, params));
@@ -96,7 +97,8 @@ const ICONS = {
   prefs:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
-  warn:'<path d="M12 4 21 20H3z"/><path d="M12 10v4.5M12 17.2v.3"/>'
+  warn:'<path d="M12 4 21 20H3z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  mine:'<path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M9 10.5h6M9 14h6M9 17.5h3.5"/>'
 };
 function svg(k){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[k] || '') + '</svg>'; }
 function icon(k, cls){ return h('span.ico-tile' + (cls ? '.' + cls.split(' ').join('.') : ''), { html: svg(k) }); }
@@ -234,7 +236,22 @@ function settings(root){
     h('p.sub', '지금: ', h('b', AI.modeLabel())),
     h('div', modes.map(([k, l, sub]) => h('label', { style:{ display:'flex', gap:'12px', padding:'12px 0', borderTop:'1px solid var(--hair)', cursor:'pointer' } },
       h('input', { type:'radio', name:'aimode', checked: ai.mode === k, onchange: () => { ai.mode = k; S.save(); V.rerender(); } }),
-      h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, sub)))))));
+      h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, sub))))),
+    claudeNote()));
+
+  // claude.ai 밖에서 'Claude 바로 연결'을 골랐을 때 안내
+  function claudeNote(){
+    if(ai.mode !== 'artifact' || AI.claudeHere() !== 'no') return null;
+    const hasKey = !!KEYSTORE.get('anthropic');
+    return h('div.callout.info', { style:{ marginTop:'8px', marginBottom:0 } }, h('div',
+      h('p', h('b', '이 주소에서는 claude.ai 계정으로 바로 연결할 수 없어요.'),
+        ' claude.ai는 claude.ai 안에서 연 페이지에만 로그인한 계정을 빌려줘요. 그래서 지금은 ',
+        h('b', hasKey ? '아래에 넣어 둔 Claude API 키로' : 'Claude 앱에 붙여넣는 방식으로'), ' 써요.'),
+      h('p', '키 없이 바로 쓰려면 claude.ai에 올린 Claude 버전으로 여세요. 저장 공간이 따로라서, 쓰던 내용은 아래 [전체 백업 내려받기] → Claude 버전에서 [불러오기]로 옮겨요.'),
+      h('div.row', { style:{ marginTop:'10px' } },
+        h('a.btn.primary.sm', { href: CLAUDE_URL, target:'_blank', rel:'noopener' }, 'Claude 버전 열기 ↗'),
+        hasKey ? null : h('button.btn.sm', { onclick: () => { ai.provider = 'anthropic'; ai.mode = 'api'; S.save(); V.rerender(); setTimeout(() => { const c = document.querySelectorAll('.card')[1]; if(c) c.scrollIntoView({ behavior:'smooth', block:'start' }); }, 50); } }, 'Claude API 키 넣기'))));
+  }
 
   // 바로 연결 카드
   root.appendChild(h('div.card', { style:{ marginTop:'16px', borderTop:'3px solid var(--blue)' } },
@@ -306,7 +323,7 @@ function settings(root){
 /* ── 시작 */
 function start(){
   S.load(); seed();
-  AI.initArtifact().then(() => pill());
+  AI.initArtifact().then(() => { pill(); if(location.hash === '#prefs') render(true); });
   SGB.initDownloads();
   window.addEventListener('hashchange', () => render(false));
   $$('[data-ico]').forEach(el => { el.innerHTML = svg(el.dataset.ico); });   // 정적 아이콘

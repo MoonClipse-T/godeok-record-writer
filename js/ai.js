@@ -4,13 +4,16 @@
 'use strict';
 const { S, KEYSTORE } = SGB;
 
-let samplePromise = null, sampleFn = null;
+let samplePromise = null, sampleFn = null, sampleReady = false;
 function initArtifact(){
   if(samplePromise) return samplePromise;
-  if(!(window.claude && typeof window.claude.use === 'function')) return (samplePromise = Promise.resolve(null));
-  samplePromise = window.claude.use('sample').then(f => (sampleFn = f || null)).catch(() => null);
+  if(!(window.claude && typeof window.claude.use === 'function')){ sampleReady = true; return (samplePromise = Promise.resolve(null)); }
+  samplePromise = window.claude.use('sample').then(f => (sampleFn = f || null)).catch(() => null).finally(() => { sampleReady = true; });
   return samplePromise;
 }
+/* claude.ai 안에서 열렸는지: 'pending'(확인 중) · 'yes' · 'no' */
+function claudeHere(){ return sampleFn ? 'yes' : sampleReady ? 'no' : 'pending'; }
+const inClaudeSite = () => !!(window.claude && typeof window.claude.use === 'function');
 /* 키로 바로 연결하는 AI (구독 계정은 다른 사이트에 연결할 수 없어, 각 회사가 공식으로 주는 API 키를 씀) */
 const PROVIDERS = {
   gemini: {
@@ -40,6 +43,7 @@ const PROVIDERS = {
 };
 function provider(){
   const ai = S.d.settings.ai;
+  if(ai.mode === 'artifact' && !sampleFn) return 'anthropic';   // claude.ai 밖에서 'Claude 바로 연결'을 고르면 Claude 키로
   if(PROVIDERS[ai.provider]) return ai.provider;
   return KEYSTORE.get('anthropic') ? 'anthropic' : 'gemini';   // 예전에 Claude 키를 넣어 둔 경우 그대로
 }
@@ -51,6 +55,10 @@ function modelOf(p){
 }
 function mode(){
   const m = S.d.settings.ai.mode;
+  if(m === 'artifact' && !sampleFn){
+    // claude.ai 밖(GitHub 주소 등)에서는 claude.ai 계정을 빌릴 수 없음 → Claude 키가 있으면 바로 연결, 없으면 Claude 앱에 붙여넣기
+    return KEYSTORE.get('anthropic') ? 'api' : 'copy';
+  }
   if(m !== 'auto') return m;
   if(sampleFn) return 'artifact';
   if(KEYSTORE.get(provider())) return 'api';
@@ -63,7 +71,11 @@ const APPS = {
   claude:  { name:'Claude',  url:'https://claude.ai/new' },
   other:   { name:'다른 AI', url:'' }
 };
-function app(){ return APPS[S.d.settings.ai.app] ? S.d.settings.ai.app : 'chatgpt'; }
+function app(){
+  const ai = S.d.settings.ai;
+  if(ai.mode === 'artifact' && !sampleFn) return 'claude';
+  return APPS[ai.app] ? ai.app : 'chatgpt';
+}
 function modeLabel(m){
   m = m || mode();
   if(m === 'copy') return APPS[app()].name + ' 앱에 붙여넣기';
@@ -280,7 +292,8 @@ function copyFlow(prompt, messages){
     } }, a.name)));
     drawAct();
     const m = modal('AI 앱에 붙여넣어 쓰기', h('div',
-      h('div.row', { style:{ marginBottom:'12px' } }, h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '내가 쓰는 AI'), appSeg),
+      h('div.row', { style:{ marginBottom:'12px' } }, h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '내가 쓰는 AI'),
+        S.d.settings.ai.mode === 'artifact' && !sampleFn ? h('span.tag.sky', 'Claude (설정에서 고른 방식)') : appSeg),
       h('div.callout.info', h('span.ic', 'ⓘ'), h('div',
         h('p', '1) 아래 버튼을 누르면 프롬프트가 복사되고 AI가 새 창(휴대폰·태블릿은 앱)으로 열려요. 대화창에 붙여넣기(Ctrl+V) 하세요.'),
         h('p', '2) AI가 쓴 문장을 복사해 아래 칸에 붙여넣고 [가져오기]를 누르세요.'),
@@ -301,5 +314,5 @@ async function test(p, key){
   return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, mode, modeLabel, buildPrompt, refinePrompt, splitResult, run, mask, test, promptAsText };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, splitResult, run, mask, test, promptAsText };
 })();

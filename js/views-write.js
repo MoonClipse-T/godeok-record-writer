@@ -72,8 +72,20 @@ V.write = function(root, params){
 
   // 분량
   if(tgts){
-    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '원하는 분량'), h('span.ask', `NEIS 한도 ${LIM}자`)),
-      h('div.seg', tgts.map(t => h('button' + (+dr.target === t ? '.on' : ''), { onclick: e => { dr.target = t; save(); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, `약 ${t}자`)))));
+    // 세 가지 기준 + 직접 입력
+    const custom = h('input.len-in', { type:'number', min: 30, max: LIM, step: 10, inputmode:'numeric', placeholder:'직접', 'aria-label':'원하는 글자 수 직접 입력',
+      value: tgts.includes(+dr.target) ? '' : dr.target });
+    const segEl = h('div.seg', tgts.map(t => h('button' + (+dr.target === t ? '.on' : ''), { onclick: e => {
+      dr.target = t; save(); custom.value = '';
+      Array.from(segEl.children).forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, `약 ${t}자`)));
+    custom.addEventListener('input', () => {
+      const v = Math.round(+custom.value); if(!v) return;
+      dr.target = Math.max(30, Math.min(LIM, v)); save();
+      Array.from(segEl.children).forEach(b => b.classList.toggle('on', +b.textContent.replace(/\D/g, '') === dr.target));
+    });
+    custom.addEventListener('change', () => { if(custom.value) custom.value = dr.target; });
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '원하는 분량'), h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)),
+      h('div.row', { style:{ gap:'10px' } }, segEl, h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '또는'), custom, h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '자'))));
   }else{
     const sugg = Math.max(0, Math.min(ownLimitChars - 10, 200));
     dr.target = Math.min(+dr.target || sugg, ownLimitChars) || sugg;
@@ -103,6 +115,9 @@ V.write = function(root, params){
     notesBox,
     h('div', { style:{ padding:'0 16px 14px' } },
       h('div.row', genBtn, h('button.btn', { onclick: () => doCopy() }, '복사')),
+      h('div.row', { style:{ marginTop:'8px' } },
+        h('button.btn.sm', { onclick: () => SGB_SPELL.open(() => ta.value, t => { ta.value = t; dr.text = t; save(); refresh(); }) }, '맞춤법 검사'),
+        h('button.btn.sm', { onclick: () => { SGB.go('mine', { a: area, sel: area + '§' + key }); } }, '문장별로 고치기 · 모아 보기')),
       h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
       h('div.chips', { style:{ marginTop:'8px' } }, ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q)))),
     h('div', { style:{ borderTop:'1px solid var(--hair-soft)', padding:'10px 16px 0' } }, h('b', { style:{ fontSize:'13px', color:'var(--ink)' } }, '자동 점검'), lintBox),

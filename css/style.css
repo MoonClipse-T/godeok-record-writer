@@ -398,9 +398,87 @@ hr.sep{border:0;border-top:1px solid var(--hair);margin:28px 0}
 .act-head b{color:var(--ink);font-size:15px;font-weight:600}
 .act-head .meta{font-size:12.5px;color:var(--steel)}
 
+/* ── 분량 직접 입력 */
+input.len-in{width:96px;padding:7px 10px;font-variant-numeric:tabular-nums}
+
+/* ── 내가 쓴 글 */
+.tab-n{display:inline-block;margin-left:6px;font-family:var(--mono);font-size:11.5px;color:var(--steel)}
+.tabs button.on .tab-n{color:var(--slateblue)}
+.find-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;margin-bottom:20px;background:var(--surface);border-top:2px solid var(--ink)}
+.find-f{display:flex;align-items:center;background:var(--canvas);border-bottom:1px solid var(--hair-strong)}
+.find-f input{background:transparent;border:0;width:180px;padding:8px 10px}
+.find-f input:hover{background:transparent}
+.find-lab{font-size:12px;color:var(--steel);padding-left:10px;white-space:nowrap}
+.find-n{font-size:12.5px;color:var(--slateblue);font-family:var(--mono)}
+.mine{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,540px);gap:28px;align-items:start}
+.mine-list{border-top:1px solid var(--ink)}
+.mine-group{display:flex;align-items:center;gap:8px;padding:18px 4px 8px;font-size:12.5px;font-weight:600;color:var(--slate)}
+.mine-item{position:relative;padding:14px 16px 14px 18px;border-bottom:1px solid var(--hair);background:var(--canvas);cursor:pointer;transition:background .12s var(--ease)}
+.mine-item:hover{background:var(--surface-soft)}
+.mine-item:active{background:var(--hover)}
+.mine-item.on{background:var(--selected)}
+.mine-item.on::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--slateblue);animation:barIn .3s var(--spring)}
+.mine-meta{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.mine-meta b{font-size:13.5px;color:var(--ink)}
+.mine-bytes{font-family:var(--mono);font-size:11.5px;color:var(--steel);white-space:nowrap}
+.mine-bytes.over{color:var(--err);font-weight:700}
+.mine-text{margin:0;font-size:13.5px;line-height:1.7;color:var(--charcoal);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mine-item.on .mine-text{-webkit-line-clamp:5}
+.mine-edit{position:sticky;top:calc(var(--shell) + 16px)}
+.mine-placeholder{padding:40px 28px;border:1px dashed var(--rule);text-align:center;color:var(--steel);font-size:14px;line-height:1.7}
+.mine-placeholder b{display:block;color:var(--ink);font-size:16px;font-weight:500;margin-bottom:6px}
+.mine-paper{animation:sheetIn .45s var(--spring) both}
+.paper-head .sq{flex:none}
+.mine-paper .paper-head{flex-wrap:wrap;row-gap:6px}
+.mine-paper .paper-head b{flex:1 1 200px;min-width:0}
+.paper-head .btn.on{background:#fff;color:var(--ink);border-color:#fff}
+.paper-head .btn[disabled]{background:transparent;color:var(--stone);border-color:var(--inverse-3)}
+.mine-body{max-height:calc(100vh - var(--shell) - 300px);min-height:200px;overflow:auto}
+textarea.mine-all{min-height:320px}
+.sent-list{list-style:none;margin:0;padding:0}
+.sent-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:6px;align-items:start;padding:10px 8px 10px 14px;border-bottom:1px solid var(--hair);transition:background .12s}
+.sent-row:focus-within{background:var(--surface-soft)}
+.sent-n{font-family:var(--mono);font-size:11.5px;color:var(--steel);padding-top:9px}
+textarea.sent-ta{min-height:0;resize:none;overflow:hidden;padding:7px 10px;background:transparent;border-bottom:1px solid transparent;font-size:14.5px;line-height:1.75}
+textarea.sent-ta:hover{background:var(--surface)}
+textarea.sent-ta:focus{background:var(--canvas);border-bottom-color:var(--slateblue);outline-color:transparent;box-shadow:inset 0 -1px 0 var(--slateblue)}
+.sent-flags{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px}
+.sent-flags:empty{display:none}
+.sent-flag{font-size:11.5px;padding:1px 6px;margin-top:4px;cursor:help}
+.sent-flag.stop{background:var(--t-rose);color:var(--d-rose)}
+.sent-flag.check{background:var(--t-yellow);color:var(--d-yellow)}
+.sent-act{display:flex;gap:0;opacity:.35;transition:opacity .15s}
+.sent-row:hover .sent-act,.sent-row:focus-within .sent-act{opacity:1}
+@media (hover:none){.sent-act{opacity:1}}
+.sent-act .btn.ghost{min-height:30px;padding:0 8px;color:var(--slate)}
+.sent-act .btn.ghost[disabled]{background:transparent;border-color:transparent;color:var(--hair)}
+.sent-act .sent-del:hover{background:var(--t-rose);color:var(--err)}
+.sent-add{margin:12px 14px 14px}
+.mine-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--hair)}
+.mine-check{border-top:1px solid var(--hair)}
+.mine-check summary{padding:10px 16px;font-size:13px;color:var(--blue-link);cursor:pointer}
+.mine-lint{padding:0 16px 12px}
+.undo-bar{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;margin-bottom:20px;background:var(--inverse-2);color:#fff;font-size:14px;border-left:3px solid #8fbf98;animation:sheetIn .45s var(--spring) both}
+.undo-bar .btn.ghost{color:var(--inverse-muted)}
+.undo-bar .btn.ghost:hover{background:var(--inverse-3)}
+
+/* ── 맞춤법 검사 */
+.spell-sum{font-size:13px;color:var(--steel);margin:10px 0 6px;font-family:var(--mono)}
+.spell-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);max-height:52vh;overflow:auto}
+.spell-row{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--hair);transition:opacity .2s,background .2s}
+.spell-row.done{opacity:.5}
+.spell-body{flex:1;min-width:0}
+.spell-ctx{display:block;font-size:14px;line-height:1.7;color:var(--charcoal)}
+.spell-ctx del{background:var(--t-rose);color:var(--d-rose);text-decoration:line-through;padding:0 2px}
+.spell-ctx ins{background:var(--t-mint);color:var(--d-mint);text-decoration:none;font-weight:600;padding:0 2px;margin-left:2px}
+.spell-body small{display:block;font-size:12px;color:var(--steel);margin-top:4px}
+.spell-act{display:flex;gap:4px;flex:none}
+.spell-state{font-size:12.5px;color:var(--steel);flex:none;padding-right:6px}
+.spell-empty{padding:16px 4px;font-size:13.5px;color:var(--steel)}
+
 /* ── 반응형 */
 @media (max-width:1180px){.areas{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:1100px){.writer{grid-template-columns:1fr}.out-pane{position:static}.g5{grid-template-columns:repeat(3,1fr)}.shell-links{display:none}.shot-body{grid-template-columns:1fr}.shot-body>div:first-child{display:none}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.flow a:nth-child(2){border-right:0;margin-right:0}}
+@media (max-width:1100px){.writer,.mine{grid-template-columns:1fr}.out-pane,.mine-edit{position:static}.mine-body{max-height:none}.g5{grid-template-columns:repeat(3,1fr)}.shell-links{display:none}.shot-body{grid-template-columns:1fr}.shot-body>div:first-child{display:none}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.flow a:nth-child(2){border-right:0;margin-right:0}}
 @media (max-width:860px){
   .shell .menu{display:block}
   .shell-brand{padding:0 8px}

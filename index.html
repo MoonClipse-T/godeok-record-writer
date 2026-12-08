@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>생활기록부 작성실</title>
-<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 활동 예시문을 학생별로 배정한다. 각진 모서리와 가는 선의 IBM Carbon 계열 모양에 Apple 계열 움직임(누름 반응, 스프링 전환, 올라오는 창)을 더하고, 채도를 낮춘 남청·세이지·테라코타 색을 쓴다. 진한 반투명 상단 바와 밑줄 탭.">
+<meta name="claude:search" content="중학교 교사용 학교생활기록부 작성 도우미. 교과 세특, 행동특성 및 종합의견, 동아리, 자율·자치, 진로활동을 영역별 입력 칸으로 나눠 적으면 AI가 기재요령에 맞춰 초안을 쓰고, 월별 출결과 대조해 활동 예시문을 학생별로 배정한다. 쓴 글을 한눈에 모아 보고 문장별로 고치거나 지우며, 맞춤법을 검사한다. 각진 모서리와 가는 선의 IBM Carbon 계열 모양에 Apple 계열 움직임(누름 반응, 스프링 전환, 올라오는 창)을 더하고, 채도를 낮춘 남청·세이지·테라코타 색을 쓴다. 진한 반투명 상단 바와 밑줄 탭.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/400.css">
-<link rel="stylesheet" href="css/style.css?v=20261208o">
+<link rel="stylesheet" href="css/style.css?v=20261208p">
 </head>
 <body>
 <header class="shell">
@@ -16,6 +16,7 @@
   <a class="shell-brand" href="#home"><span class="app-icon" data-ico="pen"></span><b>생활기록부 작성실</b><span class="org">고덕중학교</span></a>
   <nav class="shell-links" aria-label="바로가기">
     <a href="#write-seteuk" data-r="write-seteuk">작성하기</a>
+    <a href="#mine" data-r="mine">내가 쓴 글</a>
     <a href="#assign" data-r="assign">예시문 배정</a>
     <a href="#guide" data-r="guide">기재 기준</a>
   </nav>
@@ -40,6 +41,7 @@
       <a href="#write-club" data-r="write-club"><span class="ico-tile mint" data-ico="club"></span>동아리활동</a>
       <a href="#write-jayul" data-r="write-jayul"><span class="ico-tile lavender" data-ico="jayul"></span>자율·자치활동</a>
       <a href="#write-career" data-r="write-career"><span class="ico-tile yellow" data-ico="career"></span>진로활동</a>
+      <a href="#mine" data-r="mine"><span class="ico-tile indigo" data-ico="mine"></span>내가 쓴 글 모아 보기</a>
 
       <div class="nav-label">찾아보기</div>
       <a href="#guide" data-r="guide"><span class="ico-tile green" data-ico="guide"></span>쉬운 기재 기준</a>
@@ -56,16 +58,18 @@
   </div>
 </div>
 
-<script src="data/config.js?v=20261208o"></script>
-<script src="data/rules-excerpts.js?v=20261208o"></script>
-<script src="data/source-text.js?v=20261208o" defer></script>
-<script src="js/core.js?v=20261208o"></script>
-<script src="js/io.js?v=20261208o"></script>
-<script src="js/engine.js?v=20261208o"></script>
-<script src="js/ai.js?v=20261208o"></script>
-<script src="js/views-prep.js?v=20261208o"></script>
-<script src="js/views-write.js?v=20261208o"></script>
-<script src="js/views-guide.js?v=20261208o"></script>
-<script src="js/app.js?v=20261208o"></script>
+<script src="data/config.js?v=20261208p"></script>
+<script src="data/rules-excerpts.js?v=20261208p"></script>
+<script src="data/source-text.js?v=20261208p" defer></script>
+<script src="js/core.js?v=20261208p"></script>
+<script src="js/io.js?v=20261208p"></script>
+<script src="js/engine.js?v=20261208p"></script>
+<script src="js/ai.js?v=20261208p"></script>
+<script src="js/spell.js?v=20261208p"></script>
+<script src="js/views-prep.js?v=20261208p"></script>
+<script src="js/views-write.js?v=20261208p"></script>
+<script src="js/views-mine.js?v=20261208p"></script>
+<script src="js/views-guide.js?v=20261208p"></script>
+<script src="js/app.js?v=20261208p"></script>
 </body>
 </html>
