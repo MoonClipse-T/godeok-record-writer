@@ -11,28 +11,39 @@ let undo = null;   // { msg, restore, at } — 방금 한 일 되돌리기 (이 
 const countSentences = t => String(t || '').split(/(?<=[.!?。])\s+/).filter(x => x.trim()).length;
 
 /* 쓴 글 모으기 */
+const blank = () => ({ fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' });
 function collect(){
   const d = S.d, items = [];
   const commons = {};
   if(V.bankSync) V.bankSync();   // ② 학생별 고르기에서 만든 문장도 여기 모이게
+  // 자율·자치 / 진로: [문장 배정]으로 들어간 공통 예시문 + 개인 문장을 학생별로 한 글로
+  const ownFirst = d.settings.ownFirst !== false;
+  for(const area of ['jayul', 'career']){
+    let R = null;
+    try{ R = E.assign(area, d.settings.term); }catch(e){}
+    commons[area] = R;
+    if(!R) continue;
+    const bucket = d.drafts[area] || {};
+    for(const row of R.rows){
+      const key = String(row.student.num), dr = bucket[key];
+      const own = dr ? String(dr.text || '') : '';
+      if(!own.trim() && !row.common) continue;
+      items.push({ id: area + '§' + key, area, key, dr: dr || blank(), unsaved: !dr, sid: key, num: row.student.num, cls: '', name: row.student.name, subj: '',
+        lim: window.LIMITS[area].chars, common: row.common || '', ownFirst });
+    }
+  }
   for(const area of Object.keys(window.AREAS)){
     const bucket = d.drafts[area] || {};
     for(const [key, dr] of Object.entries(bucket)){
       if(!dr || !String(dr.text || '').trim()) continue;
+      if(items.some(it => it.area === area && it.key === key)) continue;   // 위에서 이미 모음
       const [sid, subj] = area === 'seteuk' ? key.split('|') : [key, ''];
       // sid: 우리 반은 "4", 다른 반은 "9-4"
       const other = sid.includes('-');
       const num = sid === '_' ? null : other ? +sid.split('-')[1] : +sid;
       const cls = other ? (+sid.split('-')[0] || '') : '';
       const st = num === null ? null : other ? (dr.who || null) : d.students.find(s => s.num === num);
-      let lim = window.LIMITS[area].chars;
-      if((area === 'jayul' || area === 'career') && num !== null && !other){
-        try{
-          if(!commons[area]) commons[area] = E.assign(area, d.settings.term);
-          const row = commons[area].rows.find(r => r.student.num === num);
-          if(row && row.common) lim = Math.max(0, lim - Math.ceil(neisBytes(row.common) / 3) - 1);
-        }catch(e){}
-      }
+      const lim = window.LIMITS[area].chars;
       items.push({ id: area + '§' + key, area, key, dr, sid, num, cls, name: st ? st.name : '', subj: subj || '', lim });
     }
   }
@@ -43,7 +54,9 @@ function collect(){
   return items;
 }
 const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${it.num}번${it.name ? ' ' + it.name : ''}`;
-const stopCount = it => E.lint(it.dr.text, it.area, { limitChars: it.lim }).filter(x => x.level === 'stop').length;
+/* 학생부에 들어갈 글 전체 (자율·자치 / 진로는 개인 문장 + 공통 예시문) */
+const full = it => it.common ? SGB.joinSentences(it.ownFirst ? [it.dr.text, it.common] : [it.common, it.dr.text]) : String(it.dr.text || '');
+const stopCount = it => E.lint(full(it), it.area, { limitChars: it.lim }).filter(x => x.level === 'stop').length;
 
 V.mine = function(root, params){
   const d = S.d;
@@ -91,12 +104,12 @@ V.mine = function(root, params){
   root.appendChild(h('div.mine', listEl, editEl));
 
   const rows = new Map();
-  function visible(){ return items.filter(it => (area === 'all' || it.area === area) && (!q || it.dr.text.includes(q))); }
+  function visible(){ return items.filter(it => (area === 'all' || it.area === area) && (!q || full(it).includes(q))); }
   function occ(t){ if(!q) return 0; let n = 0, i = -1; while((i = t.indexOf(q, i + 1)) >= 0) n++; return n; }
   function drawList(){
     clear(listEl); rows.clear();
     const vis = visible();
-    const total = vis.reduce((s, it) => s + occ(it.dr.text), 0);
+    const total = vis.reduce((s, it) => s + occ(full(it)), 0);
     hits.textContent = q ? (total ? `${vis.length}개 글에서 ${total}곳` : '찾은 곳 없음') : '';
     if(!vis.length){ listEl.appendChild(h('div.empty', h('b', '조건에 맞는 글이 없어요'), q ? `‘${q}’이(가) 들어간 글이 없어요.` : '')); return; }
     let lastArea = '';
@@ -109,15 +122,16 @@ V.mine = function(root, params){
     }
   }
   function fillRow(row, it){
-    const b = neisBytes(it.dr.text), L = it.lim * 3, stop = stopCount(it);
+    const t = full(it), b = neisBytes(t), L = it.lim * 3, stop = stopCount(it);
     clear(row).append(
       h('div.mine-meta',
         h('b', who(it)),
         it.subj ? h('span.tag.sky', it.subj) : null,
+        it.common ? h('span.tag.gray', '예시문 배정') : null,
         h('span.spacer'),
         stop ? h('span.tag.stop', `입력 불가 ${stop}`) : null,
         h('span.mine-bytes' + (b > L ? '.over' : ''), `${b.toLocaleString()} / ${L.toLocaleString()} B`)),
-      h('p.mine-text', highlight(it.dr.text, q)));
+      h('p.mine-text', highlight(t, q)));
   }
   function pick(it){
     if(!sel || sel.id !== it.id) stack = [];
@@ -137,6 +151,7 @@ V.mine = function(root, params){
     const it = sel, dr = it.dr, A = window.AREAS[it.area];
     let tmr = null;
     const commit = (t, now) => {
+      if(it.unsaved){ (d.drafts[it.area] = d.drafts[it.area] || {})[it.key] = dr; it.unsaved = false; }
       dr.text = t; dr.at = new Date().toISOString();
       clearTimeout(tmr);
       const go = () => { S.save(); meter(); const f = rows.get(it.id); if(f) f(); };
@@ -148,23 +163,30 @@ V.mine = function(root, params){
     const body = h('div.mine-body');
     const meterBar = h('i'), meterTxt = h('div.meter-txt'), lintSum = h('div.mine-lint');
     function meter(){
-      const b = neisBytes(dr.text), L = it.lim * 3, pct = L ? Math.min(100, b / L * 100) : 0;
+      const t = full(it), b = neisBytes(t), L = it.lim * 3, pct = L ? Math.min(100, b / L * 100) : 0;
       meterBar.style.width = pct + '%'; meterBar.className = b > L ? 'over' : pct > 90 ? 'near' : '';
-      clear(meterTxt).append(h('span', `${dr.text.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${countSentences(dr.text)}개`),
+      clear(meterTxt).append(h('span', `${it.common ? '전체 ' : ''}${t.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${countSentences(t)}개`),
         h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
-      const ls = E.lint(dr.text, it.area, { limitChars: it.lim });
+      const ls = E.lint(t, it.area, { limitChars: it.lim });
       SGB.add(clear(lintSum), [ls.length
         ? ls.map(x => h('div.lint-item', h('span.tag.' + x.level, x.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', x.hit), h('small', x.why))))
         : h('div.lint-item', h('span.tag.ok', '통과'), h('div', '자동 점검에서 걸린 곳이 없어요.'))]);
     }
     function drawBody(){
       clear(body);
-      const ta = h('textarea.result.mine-all', { value: dr.text, spellcheck:'true', lang:'ko' });
+      const ta = h('textarea.result.mine-all' + (it.common ? '.mine-own' : ''), { value: dr.text, spellcheck:'true', lang:'ko', placeholder: it.common ? '개인 문장(임원·개인 특기사항)을 여기에 적어요. 비워 두면 공통 예시문만 들어가요.' : '' });
       let before = null;
       ta.addEventListener('focus', () => { before = dr.text; });
       ta.addEventListener('blur', () => { if(before !== null && before !== dr.text){ stack.push(before); undoBtn.disabled = false; } before = null; });
       ta.addEventListener('input', () => commit(ta.value));
-      body.appendChild(ta);
+      if(it.common){
+        const cbox = h('div.mine-common',
+          h('div.mine-common-h', h('b', '공통 예시문'), h('span', '② 문장 배정에서 넣은 문장이라 여기서는 고칠 수 없어요'), h('span.spacer'),
+            h('a', { href:'#write-' + it.area, onclick: e => { e.preventDefault(); SGB.go('write-' + it.area, { t:'assign' }); } }, '문장 배정 열기 →')),
+          h('p', highlight(it.common, q)));
+        const olab = h('div.mine-own-h', h('b', '개인 문장'), h('span', '임원·개인 특기사항 — 여기서 고치면 ③ 학생별 개인 문장에도 그대로 들어가요'));
+        if(it.ownFirst) body.append(olab, ta, cbox); else body.append(cbox, olab, ta);
+      }else body.appendChild(ta);
       meter();
     }
     const open = () => SGB.go('write-' + it.area, { t:'write', s: it.num === null ? '' : it.sid, subj: it.subj || undefined });
@@ -173,8 +195,8 @@ V.mine = function(root, params){
       body,
       h('div.meter', h('div.meter-bar', meterBar), meterTxt),
       h('div.mine-actions',
-        h('button.btn.primary.sm', { onclick: () => SP.open(() => dr.text, t => { snap(); commit(t, true); drawBody(); }) }, '맞춤법 검사'),
-        h('button.btn.sm', { onclick: () => copyText(dr.text) }, '복사'),
+        h('button.btn.primary.sm', { onclick: () => SP.open(() => dr.text, t => { snap(); commit(t, true); drawBody(); }) }, it.common ? '개인 문장 맞춤법 검사' : '맞춤법 검사'),
+        h('button.btn.sm', { onclick: () => copyText(full(it)) }, it.common ? '전체 복사' : '복사'),
         h('button.btn.sm', { onclick: open }, '④ 한 명씩 쓰기에서 열기'),
         h('span.spacer'),
         h('button.btn.sm.danger', { onclick: () => del(it) }, '이 글 지우기')),
@@ -184,6 +206,7 @@ V.mine = function(root, params){
 
   /* 지우기 */
   function del(it){
+    if(it.common) return delCommon(it);
     const bucket = d.drafts[it.area];
     const label = `${who(it)} · ${window.AREAS[it.area].name}${it.subj ? ' · ' + it.subj : ''}`;
     const fromBank = !!(V.bankHas && V.bankHas(it.area, it.key));
@@ -210,24 +233,48 @@ V.mine = function(root, params){
           keep({ sel: '' }); V.rerender(true); } }]);
   }
 
+  /* 자율·자치 / 진로: 공통 예시문이 있는 글 지우기 */
+  function delCommon(it){
+    const A = window.AREAS[it.area], label = `${who(it)} · ${A.name}`;
+    const st = d.students.find(s => s.num === it.num);
+    const hasOwn = String(it.dr.text || '').trim();
+    const acts = [{ label:'취소' }];
+    if(hasOwn) acts.push({ label:'개인 문장만 지우기', run: () => {
+      const old = it.dr.text; it.dr.text = ''; S.save();
+      undo = { msg:`${label}의 개인 문장을 지웠어요.`, at: Date.now(), restore: () => { it.dr.text = old; } };
+      keep({ sel: '' }); V.rerender(true); } });
+    if(st) acts.push({ label:'예시문도 넣지 않기', danger: true, run: () => {
+      st.per = st.per || {};
+      const oldPer = st.per[it.area], oldText = it.dr.text;
+      st.per[it.area] = 0; it.dr.text = ''; S.save();
+      undo = { msg:`${label}의 글을 모두 지웠어요.`, at: Date.now(), restore: () => { if(oldPer === undefined) delete st.per[it.area]; else st.per[it.area] = oldPer; it.dr.text = oldText; } };
+      keep({ sel: '' }); V.rerender(true); } });
+    modal('이 글 지우기', h('div',
+      h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글은 개인 문장과 공통 예시문으로 되어 있어요.'),
+      h('ul.must',
+        hasOwn ? h('li', h('b', '개인 문장만 지우기'), ' — 공통 예시문은 그대로 남아요.') : null,
+        h('li', h('b', '예시문도 넣지 않기'), ' — 이 학생의 예시문 수를 0개로 바꿔서 공통 예시문도 빠져요. 우리 반 명렬표에서 다시 바꿀 수 있어요.')),
+      h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, '지운 뒤 화면 위쪽의 [되돌리기]로 바로 살릴 수 있어요.')), acts);
+  }
+
   /* 모두 바꾸기 */
   async function replaceAll(){
     const f = findIn.value, r = repIn.value;
     if(!f){ toast('찾을 낱말을 먼저 적어 주세요'); findIn.focus(); return; }
     q = f;
     const vis = visible(), n = vis.reduce((s, it) => s + occ(it.dr.text), 0);
-    if(!n){ toast(`‘${f}’을(를) 찾지 못했어요`); drawList(); return; }
+    if(!n){ toast(vis.some(it => occ(full(it))) ? `‘${f}’은(는) 공통 예시문에만 있어요. 예시문은 ① 예시문 넣기에서 고쳐 주세요` : `‘${f}’을(를) 찾지 못했어요`); drawList(); return; }
     const ok = await confirmBox('모두 바꾸기', r ? `‘${f}’을(를) ‘${r}’(으)로 바꿀까요? 보이는 글 ${vis.filter(it => occ(it.dr.text)).length}개에서 ${n}곳이 바뀌어요.` : `‘${f}’을(를) 지울까요? 보이는 글에서 ${n}곳이 지워져요.`, '바꾸기');
     if(!ok) return;
     const snapAll = vis.map(it => [it.dr, it.dr.text]);
-    vis.forEach(it => { if(it.dr.text.includes(f)){ it.dr.text = it.dr.text.split(f).join(r); it.dr.at = new Date().toISOString(); } });
+    vis.forEach(it => { if(it.dr.text.includes(f)){ if(it.unsaved){ (d.drafts[it.area] = d.drafts[it.area] || {})[it.key] = it.dr; it.unsaved = false; } it.dr.text = it.dr.text.split(f).join(r); it.dr.at = new Date().toISOString(); } });
     S.save();
     undo = { msg:`‘${f}’ → ‘${r || '(지움)'}’ ${n}곳을 바꿨어요.`, at: Date.now(), restore: () => snapAll.forEach(([dr, t]) => dr.text = t) };
     keep({ q: r || '' }); V.rerender(true);
   }
   function copyList(){
     const vis = visible();
-    const txt = vis.map(it => `${who(it)}\t${window.AREAS[it.area].name}${it.subj ? '(' + it.subj + ')' : ''}\t${it.dr.text.replace(/\n/g, ' ')}`).join('\n');
+    const txt = vis.map(it => `${who(it)}\t${window.AREAS[it.area].name}${it.subj ? '(' + it.subj + ')' : ''}\t${full(it).replace(/\n/g, ' ')}`).join('\n');
     copyText(txt);
   }
 
