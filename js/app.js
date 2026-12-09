@@ -495,10 +495,29 @@ function start(){
   savePill(false);
   AI.initArtifact().then(() => {
     pill(); if(location.hash === '#prefs') render(true);
-    if(welcomeWanted()) setTimeout(welcome, 400);   // 화면이 먼저 뜬 뒤 안내 창
+    // 처음 안내 창은 저절로 띄우지 않아요 (설정 · 백업의 [처음 안내 다시 보기]로 볼 수 있어요)
   });
   SGB.initDownloads();
   window.addEventListener('hashchange', () => render(false));
+  // Ctrl+Z 되돌리기 · Ctrl+Y(또는 Ctrl+Shift+Z) 다시 하기
+  // 글자 칸 안에서는 브라우저의 글자 되돌리기가 먼저, 더 되돌릴 글자가 없으면 사이트 전체 되돌리기
+  document.addEventListener('keydown', e => {
+    if(!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+    const k = e.key.toLowerCase();
+    const redo = k === 'y' || (k === 'z' && e.shiftKey);
+    if(!(k === 'z' || k === 'y')) return;
+    if(document.querySelector('.modal-bg:not(.closing)')) return;   // 창이 열려 있으면 그 안의 글자만
+    const go = () => {
+      if(!(redo ? S.redo() : S.undo())){ toast(redo ? '다시 할 것이 없어요' : '더 되돌릴 것이 없어요'); return; }
+      render(true);
+      toast(redo ? '다시 했어요' : '되돌렸어요 · 다시 하려면 Ctrl+Y');
+    };
+    const t = e.target;
+    const typing = t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search|number|email|url|tel|password)?$/.test(t.type || '')));
+    if(!typing){ e.preventDefault(); go(); return; }
+    const before = t.value;
+    setTimeout(() => { if(t.value === before && document.contains(t)) go(); }, 30);
+  });
   $$('[data-ico]').forEach(el => { el.innerHTML = svg(el.dataset.ico); });   // 정적 아이콘
   $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
   render(false);

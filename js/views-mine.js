@@ -6,6 +6,7 @@ const E = SGB_ENGINE, SP = SGB_SPELL;
 const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
 
 let undo = null;   // { msg, restore, at } — 방금 한 일 되돌리기 (이 탭에서만)
+document.addEventListener('sgb:undo', () => { undo = null; });   // Ctrl+Z로 되돌렸으면 띠는 닫아요
 
 /* 문장 수 세기 (마침표·물음표·느낌표 기준) */
 const countSentences = t => String(t || '').split(/(?<=[.!?。])\s+/).filter(x => x.trim()).length;

@@ -20,6 +20,20 @@ const DEFAULT = () => ({
   bank:{ sets:[] }        // 문장 은행: 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 골라 넣기
 });
 
+/* ── 되돌리기(Ctrl+Z) 기록: 저장할 때마다 바로 전 상태를 쌓아 둠 (이 탭에서만, 최근 30단계)
+   글자 칸에 잇달아 친 것은 한 단계로 묶어요. AI 연결 설정은 되돌리지 않아요. */
+const HIST = { past: [], future: [], cur: null, at: 0, typing: false };
+let lastType = 0;   // 글자 칸에 마지막으로 입력한 때
+document.addEventListener('input', e => { const t = e.target; if(t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(checkbox|radio|file|range|color)$/.test(t.type)))) lastType = Date.now(); }, true);
+function track(json){
+  if(HIST.cur === null){ HIST.cur = json; return; }
+  if(json === HIST.cur) return;
+  const now = Date.now(), typing = now - lastType < 1500;
+  // 글자를 잇달아 칠 때만 한 단계로 묶고, 버튼으로 한 일(지우기·넣기 등)은 하나하나 따로
+  if(!(typing && HIST.typing && now - HIST.at < 1500 && HIST.past.length)){ HIST.past.push(HIST.cur); if(HIST.past.length > 30) HIST.past.shift(); }
+  HIST.typing = typing; HIST.at = now; HIST.cur = json; HIST.future = [];
+}
+
 const S = {
   data: null,
   load(){
@@ -32,9 +46,27 @@ const S = {
     if(!d.bank || !Array.isArray(d.bank.sets)) d.bank = { sets: [] };
     d.settings = Object.assign(base.settings, d.settings||{});
     d.settings.ai = Object.assign(DEFAULT().settings.ai, d.settings.ai||{});
-    this.data = d; return d;
+    this.data = d; HIST.cur = JSON.stringify(d); return d;
   },
-  save(){ rawSet(JSON.stringify(this.data)); document.dispatchEvent(new CustomEvent('sgb:saved')); },
+  save(){ const j = JSON.stringify(this.data); track(j); rawSet(j); document.dispatchEvent(new CustomEvent('sgb:saved')); },
+  canUndo(){ return HIST.past.length > 0; },
+  canRedo(){ return HIST.future.length > 0; },
+  undo(){ return this._step(HIST.past, HIST.future); },
+  redo(){ return this._step(HIST.future, HIST.past); },
+  _step(from, to){
+    if(!from.length) return false;
+    const ai = this.data && this.data.settings && this.data.settings.ai;
+    to.push(HIST.cur);
+    const d = JSON.parse(from.pop());
+    if(ai) d.settings.ai = ai;   // AI 연결은 그대로
+    this.data = d;
+    const j = JSON.stringify(d);
+    HIST.cur = j; HIST.at = 0; HIST.typing = false;
+    rawSet(j);
+    document.dispatchEvent(new CustomEvent('sgb:saved'));
+    document.dispatchEvent(new CustomEvent('sgb:undo'));
+    return true;
+  },
   reset(){ this.data = DEFAULT(); this.save(); },
   // 저장 상태: durable=false 이면 브라우저가 저장을 막아 새로고침하면 사라짐
   status(){ try{ const k = KEY + '.probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); }catch(e){ durable = false; } return { durable, lastSaved, bytes: (rawGet() || '').length }; },
@@ -263,14 +295,39 @@ function materialsBox(list, onChange, opts){
   const pick = async () => { const f = await pickFile(window.SGB_IO.MATERIAL_ACCEPT, true); if(f.length) take(f); };
   const btn = h('button.btn.sm', { type:'button', onclick: pick }, opts.label || '+ 자료 올리기');
   const box = h('div.mat-box',
-    h('div.mat-row', btn, h('span.mat-hint', opts.hint || 'PDF · 한글(hwpx) · 워드 · 파워포인트 · 엑셀 · 텍스트'), busy),
+    h('div.mat-row', btn, h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
+    h('div.mat-hint', opts.hint || 'PDF · 한글(hwpx) · 워드 · 파워포인트 · 엑셀 · 텍스트'),
     chips);
+  box._take = take;   // 화면 어디에 놓아도 이 칸으로 (아래 matDrop)
   box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });
-  box.addEventListener('dragleave', () => box.classList.remove('over'));
-  box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('over'); const f = Array.from(e.dataTransfer.files || []); if(f.length) take(f); });
+  box.addEventListener('dragleave', e => { if(!box.contains(e.relatedTarget)) box.classList.remove('over'); });
+  box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('over'); document.body.classList.remove('dragging-file'); const f = Array.from(e.dataTransfer.files || []); if(f.length) take(f); });
   draw();
   return box;
 }
+/* 파일을 화면 아무 데나 끌어다 놓아도: 보이는 자료 칸(열린 창 안의 칸이 먼저)으로 올려요.
+   자료 칸이 없는 화면에서는 브라우저가 파일을 열어 버리지 않게만 막아요. */
+(function matDrop(){
+  const target = () => {
+    const all = Array.from(document.querySelectorAll('.mat-box')).filter(b => b._take && !b.closest('.modal-bg.closing'));
+    return all.find(b => b.closest('.modal-bg')) || all.find(b => b.offsetParent) || all.find(b => b.closest('details:not([open])')) || null;
+  };
+  const isFile = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  let n = 0;
+  document.addEventListener('dragenter', e => { if(!isFile(e)) return; n++; if(target()) document.body.classList.add('dragging-file'); });
+  document.addEventListener('dragleave', e => { if(!isFile(e)) return; if(--n <= 0){ n = 0; document.body.classList.remove('dragging-file'); } });
+  document.addEventListener('dragover', e => { if(isFile(e)) e.preventDefault(); });
+  document.addEventListener('drop', e => {
+    if(!isFile(e)) return;
+    n = 0; document.body.classList.remove('dragging-file');
+    if(e.defaultPrevented) return;   // 다른 파일 칸(명렬표·출결)이 이미 받음
+    e.preventDefault();
+    const f = Array.from(e.dataTransfer.files || []); if(!f.length) return;
+    const b = target();
+    if(b){ const dt = b.closest('details:not([open])'); if(dt) dt.open = true; b.scrollIntoView({ block:'nearest' }); b._take(f); }
+    else toast('이 화면에는 파일을 올리는 칸이 없어요');
+  });
+})();
 /* 자료들을 프롬프트에 넣을 글로 (모두 합쳐 너무 길면 자름) */
 function materialsText(list, cap){
   cap = cap || 30000;
