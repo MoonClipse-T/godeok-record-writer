@@ -297,8 +297,8 @@ V.bank = function(root, params){
     let count = 5, style = 'same', target = 60;
     const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { type:'button', onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
     const out = h('div.ai-plan-out');
-    const go = h('button.btn.primary', '활동 나누고 표현 쓰기');
-    const put = h('button.btn.dark', { style:{ display:'none' } }, '고른 활동 넣기');
+    const go = h('button.btn.primary', '활동 하나로 표현 쓰기');
+    const put = h('button.btn.dark', { style:{ display:'none' } }, '이 활동 넣기');
     let made = [];
     go.onclick = async () => {
       const refs = SGB.materialsText(st.materials);
@@ -309,6 +309,8 @@ V.bank = function(root, params){
         const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have, refs }));
         made = AI.splitPlan(txt);
         if(!made.length) throw new Error('활동을 읽지 못했어요. 다시 만들어 주세요.');
+        // 한 번 누르면 활동은 반드시 하나: AI가 나눠 보내도 하나로 합쳐요
+        if(made.length > 1) made = [{ title: made[0].title, facts: made.map(a => a.facts).filter(Boolean).join(' '), vars: made.flatMap(a => a.vars).filter((v, i, all) => all.indexOf(v) === i).slice(0, MAXV) }];
         clear(out);
         made.forEach((a, k) => {
           out.appendChild(h('div.ai-plan-act',
@@ -321,7 +323,7 @@ V.bank = function(root, params){
         });
         put.style.display = '';
       }catch(e){ if(!e.cancel && e.name !== 'AbortError') toast(e.message || 'AI 작성에 실패했어요'); }
-      finally{ go.disabled = false; clear(go).append(made.length ? '다시 만들기' : '활동 나누고 표현 쓰기'); }
+      finally{ go.disabled = false; clear(go).append(made.length ? '다시 만들기' : '활동 하나로 표현 쓰기'); }
     };
     put.onclick = () => {
       const pick = Array.from(out.querySelectorAll('input[type=checkbox]')).filter(x => x.checked).map(x => made[+x.dataset.k]);
@@ -333,7 +335,7 @@ V.bank = function(root, params){
     const box = h('details.ai-plan' + (empty ? '' : ''), { open: empty || undefined },
       h('summary', h('b', '대충 적으면 AI가 활동과 표현을 써 줘요'), h('span', empty ? '' : ' — 활동을 더 넣을 때')),
       h('div.ai-plan-body',
-        h('p.ai-plan-lead', '이번 학기에 한 수업·활동을 생각나는 대로 적거나, 수업 자료를 올려 주세요. AI가 활동 단위로 나누고, 활동마다 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 적은 사실과 자료에 있는 내용만 쓰고, 학생 이름은 보내지 않아요.'),
+        h('p.ai-plan-lead', '활동 하나를 생각나는 대로 적거나 그 활동의 자료를 올려 주세요. 한 번 누르면 활동 하나로 종합해서, 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 활동이 여러 개면 하나씩 따로 눌러 주세요. 적은 사실과 자료에 있는 내용만 쓰고, 학생 이름은 보내지 않아요.'),
         memo,
         h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '선택 · 올리면 AI가 읽고 활동 내용을 더 정확히 써요')), mats),
         h('div.ai-var-opts', { style:{ marginTop:'12px' } },
