@@ -196,6 +196,7 @@ function httpFail(p, status, msg, code){
   if(status === 401 || /api key not valid|invalid.*(api key|x-api-key)|incorrect api key/i.test(msg)) return fail(`${n} 키가 올바르지 않아요. 키를 다시 복사해 붙여넣어 주세요.`, 'key');
   if(status === 404 || code === 'model_not_found' || /not found|does not exist|not supported for generateContent/i.test(msg)) return fail(`지금 고른 모델을 쓸 수 없어요: ${msg}`, 'model');
   if(code === 'insufficient_quota' || /insufficient_quota|credit balance|billing/i.test(msg)) return fail(`${n} 계정에 충전된 크레딧이 없어요. ${PROVIDERS[p].keyPage}의 Billing에서 충전한 뒤 다시 시도해 주세요.`, 'billing');
+  if(p === 'gemini' && status === 429 && /limit:\s*0\b|free_tier|free tier/i.test(msg)) return fail('이 키(무료 사용)로는 지금 고른 Gemini 모델을 쓸 수 없어요.', 'model');
   if(status === 429) return fail(p === 'gemini' ? '무료 사용 한도에 잠시 걸렸어요. 1분쯤 뒤 다시 누르거나, 설정에서 Gemini Flash를 골라 주세요.' : '요청이 많아 잠시 막혔어요. 1분쯤 뒤 다시 시도해 주세요.', 'rate');
   if(status === 403) return fail(`${n}가 이 키의 사용을 막았어요(${msg}). 학교 계정이라면 개인 계정으로 키를 만들어 보세요.`, 'key');
   return fail(`${n} 오류(${status}): ${msg}`);
@@ -254,12 +255,46 @@ async function listModels(p, key){
   else list = (data.data || []).map(m => ({ id: m.id, label: m.display_name || m.id }));
   return list.sort((a, b) => ver(b.id) - ver(a.id) || a.id.localeCompare(b.id));
 }
+/* Gemini: 좋은 모델부터 차례로 (Pro → Flash → Flash-Lite, 같은 급이면 최신·정식판 먼저) */
+function rankGemini(list){
+  const tier = id => /lite/.test(id) ? 1 : /pro/.test(id) ? 3 : /flash/.test(id) ? 2 : 0;
+  const ver = id => /-latest$/.test(id) ? 99 : (parseFloat((String(id).match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0) - (/preview|exp/.test(id) ? 0.5 : 0);
+  return list.filter(m => tier(m.id) > 0).sort((a, b) => tier(b.id) - tier(a.id) || ver(b.id) - ver(a.id) || a.id.localeCompare(b.id));
+}
+/* 이 키로 실제로 되는 Gemini 모델 중 가장 좋은 것을 찾아 골라 둠
+   (무료 키는 Pro 같은 모델을 막아 두는 경우가 있어서, 짧은 시험 문장을 보내 확인) */
+async function probeGemini(key, onStep){
+  const all = rankGemini(await listModels('gemini', key));
+  const cand = all.slice(0, 10);
+  const blocked = [], busy = [];
+  let best = null, reply = '';
+  for(const m of cand){
+    if(onStep) onStep(m);
+    try{
+      reply = await callProvider('gemini', key, m.id, '짧게 답하세요.', [{ role:'user', content:'"연결 확인"이라고만 답하세요.' }]);
+      best = m.id; break;
+    }catch(e){
+      if(e.kind === 'key' || e.kind === 'net') throw e;
+      if(e.kind === 'rate') busy.push(m.id); else blocked.push(m.id);
+    }
+  }
+  if(!best) throw fail(busy.length ? '무료 사용 한도에 잠시 걸렸어요. 1분쯤 뒤 다시 시도해 주세요.' : '이 키로 쓸 수 있는 Gemini 모델을 찾지 못했어요. 키를 다시 만들어 보세요.', busy.length ? 'rate' : 'model');
+  const ai = S.d.settings.ai; ai.models = ai.models || {};
+  ai.models.gemini = best;
+  // 고른 모델보다 좋은데 안 되는 것은 막아 두고, 아래 급은 그대로 고를 수 있게
+  const bi = all.findIndex(m => m.id === best);
+  ai.gemini = { best, blocked, list: all.slice(0, Math.max(bi + 6, 8)).map(m => ({ id: m.id, label: m.label })), at: new Date().toISOString() };
+  S.save();
+  return { best, blocked, reply, label: (all.find(m => m.id === best) || {}).label || best };
+}
 function pickModel(p, list){
   const pref = { gemini: [/flash-latest/, /flash(?!.*lite)/, /pro/], openai: [/^gpt-\d+(\.\d+)?-mini$/, /^gpt-\d+(\.\d+)?$/, /mini/], anthropic: [/sonnet/, /opus/, /haiku/] }[p];
   for(const r of pref){ const m = list.find(x => r.test(x.id)); if(m) return m.id; }
   return list[0] && list[0].id;
 }
 async function callWithFallback(p, key, system, messages, signal){
+  // Gemini 키를 이번 업데이트 전에 넣어 둔 경우: 한 번만 되는 모델을 확인해 가장 좋은 것으로
+  if(p === 'gemini' && !S.d.settings.ai.gemini){ try{ await probeGemini(key); }catch(e){ if(e.kind === 'key') throw e; } }
   const model = modelOf(p);
   try{ return await callProvider(p, key, model, system, messages, signal); }
   catch(e){
@@ -269,6 +304,13 @@ async function callWithFallback(p, key, system, messages, signal){
       throw e;
     }
     if(e.kind !== 'model') throw e;
+    if(p === 'gemini'){
+      // 무료 키로 막힌 모델이면, 되는 모델 중 가장 좋은 것으로 바꿔 다시
+      const r = await probeGemini(key);
+      if(r.best === model) throw e;
+      SGB.toast(`이 키로 쓸 수 있는 ${r.label}(으)로 바꿨어요`);
+      return callProvider(p, key, r.best, system, messages, signal);
+    }
     const next = pickModel(p, await listModels(p, key));
     if(!next || next === model) throw e;
     const ai = S.d.settings.ai; ai.models = ai.models || {}; ai.models[p] = next; S.save();
@@ -347,9 +389,10 @@ function copyFlow(prompt, messages){
   });
 }
 async function test(p, key){
+  if(p === 'gemini' && key) return (await probeGemini(key)).reply;
   if(p && key) return callWithFallback(p, key, '짧게 답하세요.', [{ role:'user', content:'"연결 확인"이라고만 답하세요.' }]);
   return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, variantPrompt, splitLines, splitResult, run, mask, test, promptAsText };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, probeGemini, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, variantPrompt, splitLines, splitResult, run, mask, test, promptAsText };
 })();

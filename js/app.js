@@ -212,6 +212,16 @@ function settings(root){
   const modelSel = h('select', { onchange: e => { ai.models[cur] = e.target.value; S.save(); } });
   const fillModels = (list) => {
     const curM = AI.modelOf(cur);
+    const G = cur === 'gemini' && ai.gemini && ai.gemini.list ? ai.gemini : null;
+    if(G){
+      // 이 키로 확인한 결과: 되는 것 중 가장 좋은 모델이 골라져 있고, 안 되는 모델은 고를 수 없어요
+      const bl = new Set(G.blocked || []);
+      const opts = G.list.slice();
+      if(!opts.some(o => o.id === curM)) opts.unshift({ id: curM, label: curM });
+      SGB.clear(modelSel).append(...opts.map(o => h('option', { value: o.id, selected: o.id === curM, disabled: bl.has(o.id) || undefined },
+        `${o.label}${o.id === G.best ? ' (이 키로 되는 가장 좋은 모델)' : ''}${bl.has(o.id) ? ' — 이 키로는 못 써요' : ''}`)));
+      return;
+    }
     const opts = X.models.map(([id, l]) => ({ id, label: l }));
     (list || []).forEach(m => { if(!opts.some(o => o.id === m.id)) opts.push(m); });
     if(!opts.some(o => o.id === curM)) opts.unshift({ id: curM, label: curM });
@@ -228,8 +238,10 @@ function settings(root){
     btn.disabled = true; btn.textContent = '연결 확인 중…';
     status.style.color = 'var(--steel)'; status.textContent = `${X.name}에 시험 문장을 보내는 중이에요…`;
     try{
+      if(cur === 'gemini') status.textContent = '이 키로 쓸 수 있는 가장 좋은 Gemini 모델을 찾는 중이에요… (몇 초 걸려요)';
       const r = await AI.test(cur, key);
-      status.style.color = 'var(--d-mint)'; status.textContent = `연결됐어요 — ${X.name} 답: "${String(r).trim().slice(0, 30)}". 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 바로 써 줘요.`;
+      const gi = cur === 'gemini' && ai.gemini;
+      status.style.color = 'var(--d-mint)'; status.textContent = `연결됐어요 — ${X.name} 답: "${String(r).trim().slice(0, 30)}".${gi ? ` 이 키로 되는 가장 좋은 모델(${gi.best})을 골라 두었어요${gi.blocked.length ? `. 더 좋은 모델 ${gi.blocked.length}개는 이 키(무료)로는 막혀 있어서 고를 수 없게 했어요` : ''}.` : ''} 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 바로 써 줘요.`;
       fillModels(); pill();
     }catch(err){
       if(err.kind === 'key'){ KEYSTORE.set('', false, cur); }   // 틀린 키는 남기지 않음
@@ -241,6 +253,14 @@ function settings(root){
     const key = keyIn.value.trim() || KEYSTORE.get(cur);
     if(!key){ toast('키를 먼저 넣어 주세요'); return; }
     btn.disabled = true;
+    if(cur === 'gemini'){
+      status.style.color = 'var(--steel)'; status.textContent = '이 키로 실제로 되는 모델을 하나씩 확인하는 중이에요…';
+      try{ const r = await AI.probeGemini(key, m => { status.textContent = `확인 중: ${m.label}`; }); fillModels(); status.style.color = 'var(--d-mint)';
+        status.textContent = `${r.label}을(를) 골랐어요. 이 키로 되는 모델 중 가장 좋아요.${r.blocked.length ? ` 더 좋은 모델 ${r.blocked.length}개는 이 키로는 막혀 있어요.` : ''}`; }
+      catch(err){ status.style.color = 'var(--err)'; status.textContent = err.message; }
+      finally{ btn.disabled = false; }
+      return;
+    }
     try{ const list = await AI.listModels(cur, key); fillModels(list); toast(`쓸 수 있는 모델 ${list.length}개를 불러왔어요`); }
     catch(err){ status.style.color = 'var(--err)'; status.textContent = err.message; }
     finally{ btn.disabled = false; }
@@ -281,7 +301,8 @@ function settings(root){
       h('div',
         h('label.f', h('div.lab', h('b', `${X.name} API 키`), h('span.ask', X.keyHint)), keyIn,
           h('div.hint', h('label', { style:{ display:'flex', gap:'8px', alignItems:'center' } }, rem, '이 컴퓨터에 기억하기 (끄면 탭을 닫을 때 지워져요)'))),
-        h('label.f', h('div.lab', h('b', '모델'), h('button.btn.ghost.sm', { type:'button', onclick: e => { e.preventDefault(); loadModels(e.currentTarget); } }, '내 키로 쓸 수 있는 모델 불러오기')), modelSel),
+        h('label.f', h('div.lab', h('b', '모델'), h('button.btn.ghost.sm', { type:'button', onclick: e => { e.preventDefault(); loadModels(e.currentTarget); } }, cur === 'gemini' ? '내 키로 되는 모델 다시 확인' : '내 키로 쓸 수 있는 모델 불러오기')), modelSel,
+          cur === 'gemini' ? h('div.hint', ai.gemini ? '키를 저장할 때 실제로 되는 모델을 확인해서, 되는 것 중 가장 좋은 모델을 골라 둬요. 안 되는 모델은 고를 수 없어요.' : '[저장하고 연결 시험]을 누르면 이 키로 되는 모델 중 가장 좋은 것을 자동으로 골라요.') : null),
         h('div.row',
           h('button.btn.primary', { onclick: e => saveAndTest(e.currentTarget) }, '저장하고 연결 시험'),
           KEYSTORE.get(cur) ? h('button.btn', { onclick: () => { KEYSTORE.set('', false, cur); toast(`${X.name} 키를 지웠어요`); V.rerender(); } }, '키 지우기') : null),
@@ -373,8 +394,9 @@ function welcome(){
       btn.disabled = true; clear(btn).append(h('span.spin'), ' 연결 확인 중…');
       status.className = 'welcome-status'; status.textContent = 'Gemini에 시험 문장을 보내는 중이에요…';
       try{
+        status.textContent = '이 키로 쓸 수 있는 가장 좋은 Gemini 모델을 찾는 중이에요… (몇 초 걸려요)';
         await AI.test('gemini', key);
-        status.className = 'welcome-status ok'; status.textContent = '연결됐어요! 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 Gemini가 바로 써 줘요.';
+        status.className = 'welcome-status ok'; status.textContent = `연결됐어요! 이 키로 되는 가장 좋은 모델(${(ai.gemini || {}).best || 'Gemini'})을 골라 두었어요. 이제 작성 화면에서 [AI로 초안 쓰기]를 누르면 Gemini가 바로 써 줘요.`;
         setWelcome('never'); pill(); if(location.hash === '#prefs') render(true);
       }catch(err){
         if(err.kind === 'key') KEYSTORE.set('', false, 'gemini');
