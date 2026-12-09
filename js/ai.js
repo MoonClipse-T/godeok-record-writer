@@ -175,6 +175,57 @@ function variantPrompt(p){
   user += `\n\n위 활동을 서로 다른 표현 ${p.count}개로 써 주세요.`;
   return { system: mask(sys), user: mask(user) };
 }
+/* 문장 은행: 교사가 대충 적은 수업·활동 이야기 → 활동별로 나누고 활동마다 표현 여러 개 */
+function planPrompt(p){
+  // p: {area, subj, memo, count, targetChars, style:'same'|'level', have:[활동 이름]}
+  const sys = [
+    '당신은 한국 중학교 교사의 학교생활기록부 문장 작성을 돕는 보조자입니다.',
+    '교사가 이번 학기에 한 수업·활동을 생각나는 대로 적어 줍니다. 이것을 학생부 문장 한 덩어리가 되는 활동 단위로 나누고, 활동마다 서로 다른 표현을 여러 개 써 줍니다. 교사는 학생마다 활동별로 표현을 하나씩 골라 넣습니다.',
+    '',
+    '[작성 원칙]', ...STYLE.map((s, i) => `${i + 1}. ${s}`),
+    '', '[항목 안내] ' + AREA_STYLE[p.area],
+    '', '[활동 나누기]',
+    '1. 교사가 적은 내용에 실제로 있는 활동만 나눈다. 없는 활동을 만들지 않는다. 보통 2~6개, 내용이 적으면 1개도 된다.',
+    '2. 활동 이름은 15자 이내로 짧게 쓴다(예: 광합성 실험, 모둠 발표, 수업 태도).',
+    '3. 활동마다 교사가 적은 사실을 한두 문장으로 정리한 "설명"을 쓴다. 입력에 없는 사실, 결과, 수치, 작품명을 보태지 않는다.',
+    p.have && p.have.length ? `4. 이미 있는 활동(${p.have.join(', ')})과 같은 활동은 다시 만들지 않는다.` : '4. 같은 활동을 두 번 나누지 않는다.',
+    '', '[표현 쓰기]',
+    `1. 활동마다 표현을 정확히 ${p.count}개 쓴다. 그 활동을 한 학생 누구에게 넣어도 사실인 문장이어야 한다.`,
+    '2. 표현끼리 서술 순서, 문장 구조, 동사와 명사, 강조하는 측면(개념 이해, 탐구 과정, 기능, 태도, 협력)을 바꾼다. 첫 어절과 끝맺음이 되도록 겹치지 않게 한다.',
+    p.style === 'level'
+      ? '3. 성취 정도가 다른 학생에게 쓸 수 있도록 앞쪽은 깊이 있게 해낸 모습, 뒤쪽으로 갈수록 기본을 해낸 모습과 노력하는 모습으로 쓴다. 부정적인 표현 대신 성장 가능성으로 쓴다.'
+      : '3. 모든 표현은 같은 수준의 성취를 나타내며 말만 다르다.',
+    '4. 학생 이름, "이 학생은" 같은 주어를 쓰지 않는다. 문장마다 명사형 어미(~함, ~임, ~보임)로 끝낸다.',
+    `5. 표현 하나당 한글 약 ${p.targetChars}자(공백 포함, ${p.targetChars > 110 ? '2~3문장' : '1~2문장'}).`,
+    '', '[출력 형식] 아래 형식만 쓴다. 다른 설명, 번호, 따옴표, 빈 머리말을 넣지 않는다.',
+    '## 활동 이름', '설명: 교사가 적은 사실 정리', '- 표현', '- 표현',
+    '(활동마다 위 형식을 되풀이)',
+    '', '[참고: 학교생활기록부 기재요령 및 학교 연수자료 원문 발췌]', ruleText(p.area)
+  ].join('\n');
+  const user = `[항목] ${window.AREAS[p.area].full}${p.subj ? ' · ' + p.subj : ''}\n\n[교사가 적은 활동 이야기]\n${String(p.memo || '').trim()}\n\n위 내용을 활동별로 나누고, 활동마다 표현 ${p.count}개씩 써 주세요.`;
+  return { system: mask(sys), user: mask(user) };
+}
+/* planPrompt 답 읽기 → [{title, facts, vars:[]}] */
+function splitPlan(t){
+  const out = [];
+  let cur = null;
+  for(let line of String(t || '').split(/\r?\n/)){
+    line = line.trim();
+    if(!line) continue;
+    const head = line.match(/^(?:#{1,4}\s*|【\s*|\[\s*)(.+?)(?:\s*】|\s*\])?$/);
+    if(head && !/^[-*•·]/.test(line) && !/^(설명|facts)\s*[:：]/i.test(line)){
+      cur = { title: head[1].replace(/^\d+\s*[.)]\s*/, '').replace(/^활동\s*(이름)?\s*[:：]\s*/, '').replace(/[*"“”]/g, '').trim(), facts:'', vars: [] };
+      if(cur.title) out.push(cur);
+      continue;
+    }
+    if(!cur) continue;
+    const f = line.match(/^(?:설명|facts)\s*[:：]\s*(.+)$/i);
+    if(f){ cur.facts = f[1].trim(); continue; }
+    const v = line.replace(/^(\d+\s*[.)]|[-*•·]|[A-Pa-p]\s*[.)])\s*/, '').replace(/^["“']|["”']$/g, '').trim();
+    if(v.length > 8 && !/^-{3,}/.test(v) && !/^(제외|참고)\s*[:：]/.test(v)) cur.vars.push(v);
+  }
+  return out.filter(a => a.vars.length);
+}
 function splitLines(t){
   return String(t || '').split(/\n+/)
     .map(x => x.trim().replace(/^(\d+\s*[.)]|[-*•·]|[A-Pa-p]\s*[.)])\s*/, '').replace(/^["“']|["”']$/g, '').trim())
@@ -394,5 +445,5 @@ async function test(p, key){
   return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, probeGemini, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, variantPrompt, splitLines, splitResult, run, mask, test, promptAsText };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, probeGemini, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, variantPrompt, planPrompt, splitPlan, splitLines, splitResult, run, mask, test, promptAsText };
 })();

@@ -273,6 +273,7 @@ V.bank = function(root, params){
 
   /* ── 1. 활동과 표현 */
   function itemsTab(){
+    root.appendChild(aiPlanBox());
     root.appendChild(h('div.bank-tip',
       h('b', '표현은 "같은 사실, 다른 말"로'),
       h('p', '한 활동의 표현은 그 활동을 한 학생 누구에게 넣어도 사실인 문장이어야 해요. 서술 순서, 강조점(이해·과정·태도·협력), 동사를 바꿔 쓰면 서로 달라 보여요. 너무 비슷한 표현은 자동으로 표시돼요.')));
@@ -282,6 +283,62 @@ V.bank = function(root, params){
       h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '수업 활동, 실험, 수업 태도처럼 문장 한 덩어리가 되는 단위로 나눠요.'),
       h('span.spacer'),
       h('button.btn.primary', { onclick: () => nav({ t:'students' }) }, '다음: ② 학생별 고르기 →')));
+  }
+  /* 대충 적으면 AI가 활동으로 나누고 활동마다 표현을 써 줘요 */
+  function aiPlanBox(){
+    const empty = st.items.every(it => !String(it.title || '').trim() && !filled(it).length);
+    const memo = h('textarea.ai-plan-memo', { rows: 4, placeholder: st.area === 'seteuk'
+      ? '예) 1학기에 광합성 실험을 모둠별로 했고, 빛 세기 바꿔 가며 기포 수 세서 그래프로 정리함. 단원 끝나고 식물 관련 주제로 모둠 발표도 했음. 수업 시간엔 대체로 질문 많이 하고 실험 도구 정리도 잘함.'
+      : '예) 동아리에서 1학기엔 천체 관측 계획 세우고 망원경 다루는 법 배움. 2학기엔 학교 축제 부스 운영함. 관측 일지는 매번 씀.' });
+    memo.value = st.planMemo || '';
+    memo.addEventListener('input', () => { st.planMemo = memo.value; saveSoon(); });
+    let count = 5, style = 'same', target = 60;
+    const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { type:'button', onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
+    const out = h('div.ai-plan-out');
+    const go = h('button.btn.primary', '활동 나누고 표현 쓰기');
+    const put = h('button.btn.dark', { style:{ display:'none' } }, '고른 활동 넣기');
+    let made = [];
+    go.onclick = async () => {
+      if(memo.value.trim().length < 10) return toast('어떤 활동을 했는지 한두 줄 이상 적어 주세요');
+      go.disabled = true; clear(go).append(h('span.spin'), ' 쓰는 중…');
+      try{
+        const have = st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean);
+        const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have }));
+        made = AI.splitPlan(txt);
+        if(!made.length) throw new Error('활동을 읽지 못했어요. 다시 만들어 주세요.');
+        clear(out);
+        made.forEach((a, k) => {
+          out.appendChild(h('div.ai-plan-act',
+            h('label.ai-plan-h', h('input', { type:'checkbox', checked: true, 'data-k': k }), h('b', a.title), h('span.tag.gray', `표현 ${a.vars.length}`)),
+            a.facts ? h('p.ai-plan-facts', a.facts) : null,
+            h('ol.ai-plan-vars', a.vars.map((t, q) => {
+              const ls = E.lint(t, st.area).filter(x => x.level === 'stop');
+              return h('li', h('span.var-l', letter(q)), h('span', t), ls.length ? h('span.tag.stop', { title: ls.map(x => x.why).join('\n') }, '입력 불가') : null);
+            }))));
+        });
+        put.style.display = '';
+      }catch(e){ if(!e.cancel && e.name !== 'AbortError') toast(e.message || 'AI 작성에 실패했어요'); }
+      finally{ go.disabled = false; clear(go).append(made.length ? '다시 만들기' : '활동 나누고 표현 쓰기'); }
+    };
+    put.onclick = () => {
+      const pick = Array.from(out.querySelectorAll('input[type=checkbox]')).filter(x => x.checked).map(x => made[+x.dataset.k]);
+      if(!pick.length) return toast('넣을 활동을 골라 주세요');
+      st.items = st.items.filter(it => String(it.title || '').trim() || filled(it).length);   // 비어 있는 활동 칸은 정리
+      pick.forEach(a => st.items.push({ id: uid('bi'), title: a.title, facts: a.facts, vars: a.vars.slice(0, MAXV).map(t => ({ id: uid('bv'), text: t })) }));
+      S.save(); toast(`활동 ${pick.length}개와 표현을 넣었어요. 고칠 곳은 바로 아래에서 고쳐요`); V.rerender(true);
+    };
+    const box = h('details.ai-plan' + (empty ? '' : ''), { open: empty || undefined },
+      h('summary', h('b', '대충 적으면 AI가 활동과 표현을 써 줘요'), h('span', empty ? '' : ' — 활동을 더 넣을 때')),
+      h('div.ai-plan-body',
+        h('p.ai-plan-lead', '이번 학기에 한 수업·활동을 생각나는 대로 적어 주세요. AI가 활동 단위로 나누고, 활동마다 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 적은 사실만 쓰고, 학생 이름은 보내지 않아요.'),
+        memo,
+        h('div.ai-var-opts', { style:{ marginTop:'12px' } },
+          h('div', h('span.bank-cap', '활동마다 표현'), seg([[3, '3개'], [5, '5개'], [8, '8개']], count, v => count = v)),
+          h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => target = v })),
+          h('div', h('span.bank-cap', '갈래'), seg([['same', '표현만 다르게'], ['level', '수준별 (잘함→노력)']], style, v => style = v))),
+        h('div.row', { style:{ marginTop:'14px', gap:'8px' } }, go, put),
+        out));
+    return box;
   }
   function itemCard(it, j){
     const list = h('ol.var-list');
@@ -338,7 +395,7 @@ V.bank = function(root, params){
         h('button.btn.sm', { disabled: it.vars.length >= MAXV || undefined, onclick: () => { it.vars.push({ id: uid('bv'), text:'' }); S.save(); draw(); const t = list.querySelectorAll('.var-ta'); t[t.length - 1].focus(); } }, '+ 표현 추가'),
         h('button.btn.sm', { onclick: () => pasteMany(it, draw) }, '여러 줄 붙여넣기'),
         h('span.spacer'),
-        h('button.btn.dark.sm', { onclick: () => aiVariants(it, draw) }, 'AI로 다른 표현 만들기')));
+        h('button.btn.dark.sm', { onclick: () => aiVariants(it, draw) }, filled(it).length ? 'AI로 다른 표현 만들기' : 'AI로 표현 쓰기')));
   }
   function pasteMany(it, draw){
     const ta = h('textarea', { rows: 8, placeholder:'한 줄에 표현 하나씩 붙여넣어 주세요. 엑셀 열을 그대로 복사해도 돼요.' });
