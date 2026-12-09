@@ -10,6 +10,15 @@ async function inflateRaw(bytes){
   const stream = new Blob([bytes]).stream().pipeThrough(ds);
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
+/* 압축 뒤에 덧붙은 바이트가 있어도(예전 한글 파일) 풀린 데까지는 씀 */
+async function inflateLoose(bytes){
+  const r = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = []; let n = 0;
+  try{ for(;;){ const { done, value } = await r.read(); if(done) break; parts.push(value); n += value.length; } }
+  catch(e){ if(!n) throw e; }
+  const out = new Uint8Array(n); let k = 0; for(const p of parts){ out.set(p, k); k += p.length; }
+  return out;
+}
 async function unzip(buf){
   const u8 = new Uint8Array(buf), dv = new DataView(buf);
   let eocd = -1;
@@ -230,7 +239,82 @@ async function officeText(file, kind){
   }
   return '';
 }
-const MATERIAL_ACCEPT = '.pdf,.docx,.pptx,.hwpx,.xlsx,.txt,.md,.csv';
+/* 예전 한글(.hwp, HWP 5.0): OLE 복합 파일 안 BodyText/Section* 를 풀어 문단 글자(PARA_TEXT)만 꺼냄 */
+function cfbOpen(buf){
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  if(dv.getUint32(0, true) !== 0xE011CFD0 || dv.getUint32(4, true) !== 0xE11AB1A1) return null;
+  const ss = 1 << dv.getUint16(30, true), mss = 1 << dv.getUint16(32, true);
+  const nFat = dv.getUint32(44, true), dir0 = dv.getUint32(48, true), cutoff = dv.getUint32(56, true);
+  const mf0 = dv.getUint32(60, true), dif0 = dv.getUint32(68, true);
+  const off = s => (s + 1) * ss;
+  const fatSecs = [];
+  for(let i = 0; i < 109 && fatSecs.length < nFat; i++) fatSecs.push(dv.getUint32(76 + i * 4, true));
+  for(let s = dif0, guard = 0; s < 0xFFFFFFFA && fatSecs.length < nFat && guard++ < 10000; ){
+    for(let i = 0; i < ss / 4 - 1 && fatSecs.length < nFat; i++) fatSecs.push(dv.getUint32(off(s) + i * 4, true));
+    s = dv.getUint32(off(s) + ss - 4, true);
+  }
+  const fat = [];
+  for(const s of fatSecs) for(let i = 0; i < ss / 4; i++) fat.push(dv.getUint32(off(s) + i * 4, true));
+  const chain = s => { const out = []; for(let g = 0; s < 0xFFFFFFFA && g < fat.length; g++){ out.push(s); s = fat[s]; } return out; };
+  const readChain = (s, size) => { const c = chain(s), out = new Uint8Array(c.length * ss); c.forEach((x, i) => out.set(u8.subarray(off(x), off(x) + ss), i * ss)); return size == null ? out : out.subarray(0, size); };
+  const dirB = readChain(dir0), ddv = new DataView(dirB.buffer, dirB.byteOffset, dirB.byteLength);
+  const ents = [];
+  for(let p = 0; p + 128 <= dirB.length; p += 128){
+    const nl = ddv.getUint16(p + 64, true);
+    let name = ''; for(let i = 0; i < Math.max(0, nl / 2 - 1); i++) name += String.fromCharCode(ddv.getUint16(p + i * 2, true));
+    ents.push({ name, type: dirB[p + 66], left: ddv.getUint32(p + 68, true), right: ddv.getUint32(p + 72, true), child: ddv.getUint32(p + 76, true), start: ddv.getUint32(p + 116, true), size: ddv.getUint32(p + 120, true) });
+  }
+  const root = ents[0];
+  const mini = root ? readChain(root.start, root.size) : new Uint8Array(0);
+  const mfat = [];
+  if(mf0 < 0xFFFFFFFA){ const b = readChain(mf0), v = new DataView(b.buffer, b.byteOffset, b.byteLength); for(let i = 0; i < b.length / 4; i++) mfat.push(v.getUint32(i * 4, true)); }
+  const kids = e => { const out = [], walk = i => { if(i >= ents.length || i === 0xFFFFFFFF || !ents[i]) return; const x = ents[i]; walk(x.left); out.push(x); walk(x.right); }; walk(e.child); return out; };
+  const data = e => {
+    if(e.size < cutoff){
+      const out = new Uint8Array(Math.ceil(e.size / mss) * mss); let k = 0;
+      for(let s = e.start, g = 0; s < 0xFFFFFFFA && g < mfat.length + 1; g++){ out.set(mini.subarray(s * mss, s * mss + mss), k * mss); k++; s = mfat[s]; }
+      return out.subarray(0, e.size);
+    }
+    return readChain(e.start, e.size);
+  };
+  return { root, kids, data, find: (parent, name) => kids(parent).find(x => x.name.toLowerCase() === name.toLowerCase()) };
+}
+async function hwpText(file){
+  const cf = cfbOpen(await file.arrayBuffer());
+  if(!cf || !cf.root) throw new Error(`${file.name}: 한글 파일을 열지 못했어요. PDF로 저장해 올려 주세요.`);
+  const fh = cf.find(cf.root, 'FileHeader');
+  const flags = fh ? new DataView(cf.data(fh).buffer, cf.data(fh).byteOffset).getUint32(36, true) : 1;
+  if(flags & 2) throw new Error(`${file.name}: 암호가 걸린 한글 파일이에요. 암호를 풀고 올려 주세요.`);
+  if(flags & 4) throw new Error(`${file.name}: 배포용 한글 문서는 읽지 못해요. PDF로 저장해 올려 주세요.`);
+  const body = cf.find(cf.root, 'BodyText');
+  if(!body) throw new Error(`${file.name}: 본문을 찾지 못했어요. PDF로 저장해 올려 주세요.`);
+  const secs = cf.kids(body).filter(x => /^Section\d+$/i.test(x.name)).sort((a, b) => +a.name.slice(7) - +b.name.slice(7));
+  const out = [];
+  for(const sec of secs){
+    let b = cf.data(sec);
+    if(flags & 1) b = await inflateLoose(b);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    for(let p = 0; p + 4 <= b.length; ){
+      const hd = v.getUint32(p, true); p += 4;
+      const tag = hd & 0x3FF; let size = hd >>> 20;
+      if(size === 0xFFF){ if(p + 4 > b.length) break; size = v.getUint32(p, true); p += 4; }
+      if(tag === 67){   // HWPTAG_PARA_TEXT
+        let t = '';
+        for(let i = p, end = Math.min(p + size, b.length - 1); i < end; ){
+          const c = v.getUint16(i, true);
+          if(c >= 32){ t += String.fromCharCode(c); i += 2; continue; }
+          if(c === 10 || c === 13){ t += '\n'; i += 2; continue; }
+          if(c === 0 || (c >= 24 && c <= 31)){ if(c >= 30) t += ' '; i += 2; continue; }
+          i += 16;   // 표·그림·각주 같은 조판 부호(8글자 크기)는 건너뜀
+        }
+        t = t.trim(); if(t) out.push(t);
+      }
+      p += size;
+    }
+  }
+  return out.join('\n');
+}
+const MATERIAL_ACCEPT = '';   // 파일 고르기 창에 모든 파일이 보이게 (못 읽는 파일은 올릴 때 이유를 알려 줘요)
 async function readMaterial(file){
   const n = file.name.toLowerCase(), ext = (n.match(/\.([a-z0-9]+)$/) || [])[1] || '';
   let text = '';
@@ -238,7 +322,7 @@ async function readMaterial(file){
   else if(['docx', 'pptx', 'hwpx'].includes(ext)) text = await officeText(file, ext);
   else if(ext === 'xlsx') text = (await readXlsx(file)).map(sh => `[${sh.name}]\n` + sh.rows.map(r => r.map(c => String(c == null ? '' : c).trim()).filter(Boolean).join(' | ')).filter(Boolean).join('\n')).join('\n\n');
   else if(['txt', 'md', 'csv'].includes(ext)) text = await file.text();
-  else if(ext === 'hwp') throw new Error(`${file.name}: 예전 한글(.hwp)은 읽지 못해요. 한글에서 [다른 이름으로 저장 → HWPX 또는 PDF]로 바꿔 올려 주세요.`);
+  else if(ext === 'hwp') text = await hwpText(file);
   else if(['ppt', 'doc', 'xls'].includes(ext)) throw new Error(`${file.name}: 예전 형식이에요. pptx·docx·xlsx나 PDF로 저장해 올려 주세요.`);
   else if(/^(png|jpe?g|gif|webp|heic|bmp)$/.test(ext)) throw new Error(`${file.name}: 사진은 아직 읽지 못해요. 글자가 있는 PDF·문서로 올리거나 내용을 적어 주세요.`);
   else throw new Error(`${file.name}: PDF, 한글(hwpx), 워드, 파워포인트, 엑셀, 텍스트 파일만 읽을 수 있어요.`);
