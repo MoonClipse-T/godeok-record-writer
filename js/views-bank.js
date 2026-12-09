@@ -293,7 +293,7 @@ V.bank = function(root, params){
     memo.value = st.planMemo || '';
     memo.addEventListener('input', () => { st.planMemo = memo.value; saveSoon(); });
     st.materials = st.materials || [];
-    const mats = SGB.materialsBox(st.materials, () => S.save(), { hint: '지도안·활동지·슬라이드·보고서 등 (PDF · 한글 hwpx · 워드 · 파워포인트 · 엑셀)' });
+    const mats = SGB.materialsBox(st.materials, () => S.save(), { hint: '지도안·활동지·슬라이드·보고서 등 (PDF · 한글 · 워드 · 파워포인트 · 엑셀 · 웹 문서 html)' });
     let count = 5, style = 'same', target = 60;
     const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { type:'button', onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
     const out = h('div.ai-plan-out');

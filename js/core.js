@@ -296,7 +296,7 @@ function materialsBox(list, onChange, opts){
   const btn = h('button.btn.sm', { type:'button', onclick: pick }, opts.label || '+ 자료 올리기');
   const box = h('div.mat-box',
     h('div.mat-row', btn, h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
-    h('div.mat-hint', opts.hint || 'PDF · 한글(hwpx) · 워드 · 파워포인트 · 엑셀 · 텍스트'),
+    h('div.mat-hint', opts.hint || 'PDF · 한글(hwp·hwpx) · 워드 · 파워포인트 · 엑셀 · 웹 문서(html) · 텍스트'),
     chips);
   box._take = take;   // 화면 어디에 놓아도 이 칸으로 (아래 matDrop)
   box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });

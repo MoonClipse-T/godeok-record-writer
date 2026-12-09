@@ -314,6 +314,30 @@ async function hwpText(file){
   }
   return out.join('\n');
 }
+/* 웹 문서(.html) 수업 자료: 스크립트·스타일·그림 데이터는 빼고 화면 글자만 (숨겨진 슬라이드 포함) */
+const BLOCK = new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','BR','DD','DETAILS','DIV','DL','DT','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','SUMMARY','TABLE','TBODY','TD','TFOOT','TH','THEAD','TR','UL','LABEL','BUTTON','OPTION','CAPTION']);
+function htmlText(src){
+  const doc = new DOMParser().parseFromString(String(src).replace(/data:[^"'\s)]{200,}/g, ''), 'text/html');
+  doc.querySelectorAll('script,style,noscript,template,svg,canvas,iframe,object,embed,audio,video,link,meta').forEach(x => x.remove());
+  const slides = Array.from(doc.querySelectorAll('section.slide, .slide, section')).filter((x, i, all) => !all.some(y => y !== x && y.contains(x)));
+  const walk = (n, out) => {
+    if(n.nodeType === 3){ out.push(n.nodeValue.replace(/\s+/g, ' ')); return; }
+    if(n.nodeType !== 1) return;
+    if(n.tagName === 'IMG'){ const alt = (n.getAttribute('alt') || '').trim(); if(alt) out.push(` [그림: ${alt}] `); return; }
+    const blk = BLOCK.has(n.tagName);
+    if(blk) out.push('\n');
+    for(const c of n.childNodes) walk(c, out);
+    if(blk) out.push('\n');
+    if(n.tagName === 'TD' || n.tagName === 'TH') out.push(' | ');
+  };
+  const tidy = t => t.split('\n').map(l => l.replace(/\s+/g, ' ').replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim()).filter(Boolean).join('\n');
+  const title = (doc.querySelector('title') || {}).textContent || '';
+  let body;
+  if(slides.length >= 2){
+    body = slides.map((sl, i) => { const o = []; walk(sl, o); const t = tidy(o.join('')); return t ? `[${i + 1}쪽]\n${t}` : ''; }).filter(Boolean).join('\n\n');
+  }else{ const o = []; walk(doc.body || doc.documentElement, o); body = tidy(o.join('')); }
+  return (title.trim() ? `〔${title.trim()}〕\n` : '') + body;
+}
 const MATERIAL_ACCEPT = '';   // 파일 고르기 창에 모든 파일이 보이게 (못 읽는 파일은 올릴 때 이유를 알려 줘요)
 async function readMaterial(file){
   const n = file.name.toLowerCase(), ext = (n.match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -322,10 +346,11 @@ async function readMaterial(file){
   else if(['docx', 'pptx', 'hwpx'].includes(ext)) text = await officeText(file, ext);
   else if(ext === 'xlsx') text = (await readXlsx(file)).map(sh => `[${sh.name}]\n` + sh.rows.map(r => r.map(c => String(c == null ? '' : c).trim()).filter(Boolean).join(' | ')).filter(Boolean).join('\n')).join('\n\n');
   else if(['txt', 'md', 'csv'].includes(ext)) text = await file.text();
+  else if(['html', 'htm', 'xhtml'].includes(ext)) text = htmlText(await file.text());
   else if(ext === 'hwp') text = await hwpText(file);
   else if(['ppt', 'doc', 'xls'].includes(ext)) throw new Error(`${file.name}: 예전 형식이에요. pptx·docx·xlsx나 PDF로 저장해 올려 주세요.`);
   else if(/^(png|jpe?g|gif|webp|heic|bmp)$/.test(ext)) throw new Error(`${file.name}: 사진은 아직 읽지 못해요. 글자가 있는 PDF·문서로 올리거나 내용을 적어 주세요.`);
-  else throw new Error(`${file.name}: PDF, 한글(hwpx), 워드, 파워포인트, 엑셀, 텍스트 파일만 읽을 수 있어요.`);
+  else throw new Error(`${file.name}: PDF, 한글(hwp·hwpx), 워드, 파워포인트, 엑셀, 웹 문서(html), 텍스트 파일만 읽을 수 있어요.`);
   text = String(text || '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if(text.length < 20) throw new Error(`${file.name}: 글자를 거의 찾지 못했어요. 스캔한 PDF(사진)이면 읽을 수 없어요.`);
   return { name: file.name, text };
