@@ -119,6 +119,12 @@ function ruleText(area){
   const X = window.RULE_EXCERPTS || {};
   return Array.from(new Set(keys)).filter(k => X[k] && X[k].t).map(k => `【${X[k].src}】\n${X[k].t}`).join('\n\n');
 }
+/* 과목별 작성 기준 (지금은 과학) — 교과 세특에서만 */
+function subjGuide(area, subj){
+  if(area !== 'seteuk') return [];
+  if(subj === '과학' && window.SCIENCE_GUIDE) return ['', window.SCIENCE_GUIDE.PROMPT];
+  return [];
+}
 /* 교사가 올린 수업·활동 자료 (선택) */
 function refBlock(refs, who){
   if(!String(refs || '').trim()) return '';
@@ -132,6 +138,7 @@ function buildPrompt(p){
     '',
     '[작성 원칙]', ...STYLE.map((s, i) => `${i + 1}. ${s}`),
     '', '[항목 안내] ' + AREA_STYLE[p.area],
+    ...subjGuide(p.area, p.subj),
     '', '[분량] 한글 기준 약 ' + p.targetChars + '자. 어떤 경우에도 ' + p.limitChars + '자를 넘지 않는다(공백 포함).',
     '', '[출력 형식] 완성된 문장만 출력한다. 제목, 설명, 따옴표, 머리말을 붙이지 않는다.',
     '입력 중 원칙 때문에 넣지 않은 내용이 있으면, 문장 다음 줄에 "---"를 쓰고 그 아래에 "제외: 내용 — 이유" 형식으로 짧게 적는다. 없으면 "---" 이하를 쓰지 않는다.',
@@ -170,6 +177,7 @@ function variantPrompt(p){
       ? '5. 성취 정도가 다른 학생에게 쓸 수 있도록 앞쪽 문장은 깊이 있게 해낸 모습, 뒤쪽으로 갈수록 기본을 해낸 모습과 노력하는 모습으로 쓴다. 부정적인 표현 대신 성장 가능성으로 쓴다.'
       : '5. 모든 문장은 같은 수준의 성취를 나타내며 표현만 다르다.',
     '6. 학생 이름, "이 학생은" 같은 주어를 쓰지 않는다. 문장마다 명사형 어미(~함, ~임, ~보임)로 끝낸다.',
+    ...subjGuide(p.area, p.subj),
     '', `[분량] 표현 하나당 한글 약 ${p.targetChars}자(공백 포함, ${p.targetChars > 110 ? '2~3문장' : '1~2문장'}). 이 분량에서 크게 벗어나지 않는다.`,
     '', `[출력 형식] 정확히 ${p.count}줄. 한 줄에 표현 하나씩 완성 문장만 쓴다. 번호, 기호, 따옴표, 설명, 빈 줄을 넣지 않는다.`,
     '', '[참고: 학교생활기록부 기재요령 및 학교 연수자료 원문 발췌]', ruleText(p.area)
@@ -206,6 +214,7 @@ function planPrompt(p){
     '', '[출력 형식] 아래 형식만 쓴다. 다른 설명, 번호, 따옴표, 빈 머리말을 넣지 않는다.',
     '## 활동 이름', '설명: 교사가 적은 사실 정리', '- 표현', '- 표현',
     '(## 머리말은 딱 한 번만 쓴다)',
+    ...subjGuide(p.area, p.subj),
     '', '[참고: 학교생활기록부 기재요령 및 학교 연수자료 원문 발췌]', ruleText(p.area)
   ].join('\n');
   const memo = String(p.memo || '').trim();

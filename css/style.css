@@ -783,3 +783,20 @@ p.own-prev{margin:0;padding:14px;font-size:14.5px;line-height:1.85}
 .mat-box .mat-hint{margin-top:4px}
 body.dragging-file .mat-box{border:1px solid var(--slateblue);background:var(--t-sky)}
 body.dragging-file .mat-box .mat-drop{color:var(--blue-link);font-weight:600}
+
+/* 과학 세특 작성 요령 */
+.sci-tips{border:1px solid var(--hair);background:var(--surface,#fff);margin:0 0 16px}
+.sci-tips>summary{padding:12px 16px;cursor:pointer;font-size:13.5px;color:var(--ink);list-style-position:inside}
+.sci-tips>summary span{font-weight:400;color:var(--steel);font-size:12.5px}
+.sci-tips[open]>summary{border-bottom:1px solid var(--hair)}
+.sci-body{padding:6px 18px 16px}
+.sci-sec{margin-top:14px}
+.sci-sec h4{font-size:14px;margin:0 0 6px;color:var(--ink)}
+.sci-sec p{font-size:13px;color:var(--slate);margin:0 0 8px;line-height:1.7}
+.sci-pairs{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sci-pairs li{display:grid;grid-template-columns:minmax(150px,210px) 1fr;gap:12px;font-size:13px;line-height:1.6;padding:6px 0;border-top:1px dashed var(--hair)}
+.sci-pairs b{color:var(--ink);font-weight:600}
+.sci-pairs span{color:var(--slate)}
+.sci-x{margin:0;padding-left:18px;font-size:13px;color:var(--slate);line-height:1.7}
+.sci-ex{background:var(--canvas);padding:8px 12px}
+@media (max-width:640px){.sci-pairs li{grid-template-columns:1fr;gap:2px}}

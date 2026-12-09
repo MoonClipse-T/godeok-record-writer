@@ -85,6 +85,7 @@ V.guide = function(root, params){
           h('ul.rule-list', X.x.map(t => h('li', h('span.x', '✕'), h('span', t)))),
           h('a.btn.primary.sm', { href: '#write-' + A.key, style:{ marginTop:'16px' } }, A.name + ' 쓰러 가기 →'))),
       sameAct(A),
+      A.key === 'seteuk' && window.SCIENCE_GUIDE ? h('div', { style:{ marginTop:'18px' } }, window.SCIENCE_GUIDE.tips(false)) : null,
       src(A.ruleKeys)));
   }
 

@@ -327,7 +327,7 @@ V.write = function(root, params){
   }
   function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
   function makePrompt(extra){
-    return AI.buildPrompt({ area, targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials) });
+    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials) });
   }
   async function generate(){
     const lines = collect();
@@ -447,12 +447,21 @@ function subjectBox(subject, dr, save){
     h('div.row', h('span.tag.sky', subject), h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '교과별 확인 칸'),
       h('span.tag.gray', sj.group === 'arts' ? '체육·예술 교과' : '일반 교과')),
     h('p.focus', '이 과목에서 보이면 좋은 것: ' + sj.focus));
+  if(sj.science && window.SCIENCE_GUIDE) box.appendChild(window.SCIENCE_GUIDE.tips(true));
   for(const it of sj.items){
     const k = subject + ':' + it.id;
+    if(it.type === 'select'){
+      const sel = h('select', h('option', { value:'' }, '고르지 않음'), it.options.map(o => h('option', { value:o }, o)));
+      sel.value = dr.subj[k] || '';
+      sel.addEventListener('change', () => { dr.subj[k] = sel.value; save(); });
+      box.appendChild(h('label.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', it.label)), sel));
+      continue;
+    }
     if(it.type === 'chips'){
       const cur = new Set(dr.subj[k] || []);
-      box.appendChild(h('div.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', it.label)), h('div.chips', it.options.map(o => {
-        const c = h('span.chip' + (cur.has(o) ? '.on' : ''), o);
+      const tip = new Map(it.tip || []);
+      box.appendChild(h('div.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', it.label), it.tip ? h('span', { style:{ fontWeight:400, color:'var(--steel)', fontSize:'12.5px', marginLeft:'6px' } }, '직접 본 것만 · 눌러서 고르기') : null), h('div.chips', it.options.map(o => {
+        const c = h('span.chip' + (cur.has(o) ? '.on' : ''), { title: tip.get(o) || '' }, o);
         c.onclick = () => { cur.has(o) ? cur.delete(o) : cur.add(o); c.classList.toggle('on'); dr.subj[k] = Array.from(cur); save(); };
         return c;
       }))));
