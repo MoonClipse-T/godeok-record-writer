@@ -268,7 +268,10 @@ V.activities = function(root, params){
         h('span.meta', `${fmtDate(a.date)} · ${a.periods.length ? a.periods.map(SGB.periodLabel).join('·') : '교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
         h('span.spacer'),
         h('span.tag.' + (a.sentences.length ? 'ok' : 'gray'), `예시문 ${a.sentences.length}`),
-        h('button.btn.ghost.sm', { onclick: e => { const b = e.target.closest('.act').lastChild; b.style.display = b.style.display === 'none' ? 'block' : 'none'; } }, '펼치기'),
+        h('button.btn.ghost.sm', { 'aria-expanded': String(open), onclick: e => {
+          const btn = e.currentTarget, show = body.style.display === 'none';
+          body.style.display = show ? 'block' : 'none';
+          btn.textContent = show ? '접기' : '펼치기'; btn.setAttribute('aria-expanded', String(show)); } }, open ? '접기' : '펼치기'),
         h('button.btn.ghost.sm', { onclick: () => editActivity(a, term) }, '고치기')),
       a.memo ? h('p', { style:{ margin:'6px 0 0', fontSize:'12.5px', color:'var(--d-peach)' } }, '※ ' + a.memo) : null,
       body);
