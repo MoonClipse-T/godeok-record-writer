@@ -294,7 +294,7 @@ V.bank = function(root, params){
     memo.addEventListener('input', () => { st.planMemo = memo.value; saveSoon(); });
     st.materials = st.materials || [];
     const mats = SGB.materialsBox(st.materials, () => S.save(), { hint: '지도안·활동지·슬라이드·보고서 등 (PDF · 한글 hwpx · 워드 · 파워포인트 · 엑셀)' });
-    let count = 5, style = 'same', target = 60, split = 'as';
+    let count = 5, style = 'same', target = 60;
     const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { type:'button', onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
     const out = h('div.ai-plan-out');
     const go = h('button.btn.primary', '활동 나누고 표현 쓰기');
@@ -306,11 +306,8 @@ V.bank = function(root, params){
       go.disabled = true; clear(go).append(h('span.spin'), ' 쓰는 중…');
       try{
         const have = st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean);
-        const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have, refs, split }));
+        const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have, refs }));
         made = AI.splitPlan(txt);
-        if(split === 'one' && made.length > 1){   // 하나로 묶으라 했는데 나눠 오면 합침
-          made = [{ title: made[0].title, facts: made.map(a => a.facts).filter(Boolean).join(' '), vars: made.flatMap(a => a.vars).slice(0, Math.max(count, made[0].vars.length)) }];
-        }
         if(!made.length) throw new Error('활동을 읽지 못했어요. 다시 만들어 주세요.');
         clear(out);
         made.forEach((a, k) => {
@@ -340,7 +337,6 @@ V.bank = function(root, params){
         memo,
         h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '선택 · 올리면 AI가 읽고 활동 내용을 더 정확히 써요')), mats),
         h('div.ai-var-opts', { style:{ marginTop:'12px' } },
-          h('div', h('span.bank-cap', '활동 나누기'), seg([['as', '적은 대로'], ['one', '하나로 종합'], ['split', 'AI가 나누기']], split, v => split = v)),
           h('div', h('span.bank-cap', '활동마다 표현'), seg([[3, '3개'], [5, '5개'], [8, '8개']], count, v => count = v)),
           h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => target = v })),
           h('div', h('span.bank-cap', '갈래'), seg([['same', '표현만 다르게'], ['level', '수준별 (잘함→노력)']], style, v => style = v))),
