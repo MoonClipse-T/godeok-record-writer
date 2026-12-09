@@ -210,10 +210,14 @@ V.mine = function(root, params){
     const bucket = d.drafts[it.area];
     const label = `${who(it)} · ${window.AREAS[it.area].name}${it.subj ? ' · ' + it.subj : ''}`;
     const fromBank = !!(V.bankHas && V.bankHas(it.area, it.key));
+    // 세특·동아리·행특에서 ②·④로 넣은 학생(세특은 우리 반 학생도)은 목록에서 통째로 뺄 수 있어요
+    const canDrop = it.num !== null && ['seteuk', 'club', 'haengteuk'].includes(it.area) && (it.area === 'seteuk' || it.sid.includes('-')) && !!V.bankRemovePerson;
+    const inG = canDrop && V.bankGroupCount ? V.bankGroupCount(it.area, it.subj, it.sid) : 0;
     modal('이 글 지우기', h('div',
       h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글을 지워요.'),
       h('ul.must', h('li', h('b', '문장만 지우기'), ' — 완성 문장만 지우고, 작성 화면의 입력 칸 내용은 남겨요. 다시 AI로 쓸 수 있어요.'),
-        h('li', h('b', '입력 칸까지 모두 지우기'), ' — 이 학생의 이 영역 기록을 통째로 지워요.')),
+        h('li', h('b', '입력 칸까지 모두 지우기'), ' — 이 학생의 이 영역 기록을 통째로 지워요.'),
+        canDrop ? h('li', h('b', '학생까지 목록에서 빼기'), ` — 잘못 넣은 학생이면, ④ 학생 목록${inG ? `과 ② 학생 묶음(${inG}개)` : ''}에서도 빼요.`) : null),
       fromBank ? h('p', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 6px' } }, '③ 완성 문장에서 만든 글이에요. 지우면 다시 자동으로 채워지지 않아요. 다시 넣으려면 ④에서 [넣기]를 누르면 돼요.') : null,
       h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, '지운 뒤 화면 위쪽의 [되돌리기]로 바로 살릴 수 있어요.')),
       [{ label:'취소' },
@@ -230,7 +234,12 @@ V.mine = function(root, params){
           else delete bucket[it.key];
           S.save();
           undo = { msg:`${label}의 기록을 모두 지웠어요.`, at: Date.now(), restore: () => { (d.drafts[it.area] = d.drafts[it.area] || {})[it.key] = old; } };
-          keep({ sel: '' }); V.rerender(true); } }]);
+          keep({ sel: '' }); V.rerender(true); } },
+       canDrop ? { label:'학생까지 목록에서 빼기', danger: true, run: () => {
+          const oldSets = JSON.parse(JSON.stringify(d.bank.sets)), oldDr = JSON.parse(JSON.stringify(d.drafts[it.area] || {}));
+          V.bankRemovePerson(it.area, it.subj, it.sid);
+          undo = { msg:`${label} 학생을 목록에서 뺐어요.`, at: Date.now(), restore: () => { d.bank.sets = oldSets; d.drafts[it.area] = oldDr; } };
+          keep({ sel: '' }); V.rerender(true); } } : null].filter(Boolean));
   }
 
   /* 자율·자치 / 진로: 공통 예시문이 있는 글 지우기 */

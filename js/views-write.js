@@ -77,9 +77,23 @@ V.write = function(root, params){
     h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].sid }) }, '← 이전'),
     h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].sid }) }, '다음 →'),
     h('button.btn.sm', { onclick: () => addPeople() }, '+ 학생 추가'),
+    student && bankArea && (area === 'seteuk' || !student.home) ? h('button.btn.ghost.sm', { onclick: () => removeStudent() }, '이 학생 빼기') : null,
     h('span.spacer'),
     h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, dr.at ? '저장됨 · ' + new Date(dr.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '입력하면 자동 저장돼요'));
   root.appendChild(bar);
+
+  /* 학생 빼기: 잘못 넣은 학생을 이 영역(세특은 과목) 목록에서 통째로 빼요 */
+  async function removeStudent(){
+    const inG = V.bankGroupCount ? V.bankGroupCount(area, subject, student.sid) : 0;
+    const where = area === 'seteuk' ? `${subject} 세특` : A.name;
+    const ok = await SGB.confirmBox('이 학생 빼기', `${label(student)}을(를) ${where} 학생 목록에서 뺄까요? 이 학생의 완성 문장${inG ? `, ② 학생별 고르기(묶음 ${inG}개)에서 고른 표현과 개인 문장` : ''}도 함께 지워져요. 우리 반 명렬표와 다른 영역의 글은 그대로예요.`, '빼기');
+    if(!ok) return;
+    const next = students[idx + 1] || students[idx - 1] || null;
+    if(V.bankRemovePerson) V.bankRemovePerson(area, subject, student.sid);
+    else { delete bucket[key]; S.save(); }
+    toast(`${label(student)}을(를) 뺐어요`);
+    nav({ s: next ? next.sid : '' });
+  }
 
   /* 학생 추가: 반 번호 이름(학번)으로 ④에 바로 넣기 */
   function addPeople(){
@@ -95,15 +109,16 @@ V.write = function(root, params){
       const added = [];
       let first = null, skip = 0, other = 0;
       for(const x of list){
-        if(isHome(x) && d.students.some(s => s.num === x.num)){ skip++; if(!first) first = String(x.num); continue; }
+        if(area !== 'seteuk' && isHome(x) && d.students.some(s => s.num === x.num)){ skip++; if(!first) first = String(x.num); continue; }
         if(bankArea){
-          // 세특·동아리·행특: 명렬표는 그대로 두고 이 영역에만 학생을 올려요 (열쇠 "반-번호")
+          // 세특·동아리·행특: 명렬표는 그대로 두고 이 영역에만 학생을 올려요 (열쇠 "반-번호", 세특의 우리 반 학생은 번호)
           const cls = x.cls === '' ? home : String(x.cls);
-          const sid = `${cls || 0}-${x.num}`;
+          const mine = area === 'seteuk' && isHome(x) && d.students.find(s => s.num === x.num && (!x.name || s.name === x.name));
+          const sid = mine ? String(x.num) : `${cls || 0}-${x.num}`;
           const k = area === 'seteuk' ? `${sid}|${subject}` : sid;
           const who = { cls, num: x.num, name: x.name };
-          if(bucket[k] || (V.bankPeople ? V.bankPeople(area, subject) : []).some(p => p.sid === sid)){ skip++; if(bucket[k] && !bucket[k].who) bucket[k].who = who; if(!first) first = sid; continue; }
-          bucket[k] = Object.assign(V.bankBlank ? V.bankBlank() : { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' }, { who });
+          if(bucket[k] || students.some(p => p.sid === sid)){ skip++; if(bucket[k] && !bucket[k].who && !mine) bucket[k].who = who; if(bucket[k] && mine) bucket[k].keep = true; if(!first) first = sid; continue; }
+          bucket[k] = Object.assign(V.bankBlank ? V.bankBlank() : { fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' }, mine ? { keep: true } : { who });
           added.push(x); if(!first) first = sid;
         }else{
           if(!isHome(x)){ other++; continue; }
@@ -120,7 +135,9 @@ V.write = function(root, params){
     setTimeout(() => box.ta.focus(), 30);
   }
   if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p',
-    bankArea ? ['[② 학생별 고르기]에 학생 명단(반 번호 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
+    area === 'seteuk' ? ['교과 세특은 우리 반 명렬표를 쓰지 않아요. 위의 [+ 학생 추가]나 [② 학생별 고르기]에 세특을 써 줄 학생(반 번호 이름)을 넣으면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
+      h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →')]
+    : bankArea ? ['[② 학생별 고르기]에 학생 명단(반 번호 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
       h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →'), ' · ', h('a', { href:'#class' }, '명렬표 올리기 →')]
       : ['명렬표를 올리면 학생별로 저장하며 이어서 쓸 수 있어요. ', h('a', { href:'#class' }, '명렬표 올리기 →')])));
 
@@ -370,16 +387,23 @@ function hasText(area, s, subject){
    sid: 우리 반은 번호("4"), 다른 반은 "반-번호"("9-4") — 저장 열쇠와 같아요 */
 function peopleFor(area, subject, bankArea){
   const d = S.d, home = d.settings.cls === undefined || d.settings.cls === null ? '' : d.settings.cls;
-  const list = d.students.map(s => ({ sid: String(s.num), cls: home, num: s.num, name: s.name, home: true }));
+  const seteuk = area === 'seteuk';
+  // 교과 세특은 반마다 몇 명만 써 주니까 우리 반 명렬표를 통째로 넣지 않아요
+  const list = seteuk ? [] : d.students.map(s => ({ sid: String(s.num), cls: home, num: s.num, name: s.name, home: true }));
   const has = new Set(list.map(s => s.sid));
   const put = p => { if(!has.has(p.sid)){ has.add(p.sid); list.push(Object.assign({ home: false }, p)); } };
   if(bankArea){
-    (V.bankPeople ? V.bankPeople(area, subject) : []).forEach(put);
+    (V.bankPeople ? V.bankPeople(area, subject, seteuk) : []).forEach(put);
     for(const [k, x] of Object.entries(d.drafts[area] || {})){
-      if(!x || !x.who) continue;
-      const [sid, sj] = area === 'seteuk' ? k.split('|') : [k, ''];
-      if(area === 'seteuk' && sj !== subject) continue;
-      put({ sid, cls: x.who.cls, num: +x.who.num, name: x.who.name });
+      if(!x) continue;
+      const [sid, sj] = seteuk ? k.split('|') : [k, ''];
+      if(seteuk && sj !== subject) continue;
+      if(x.who){ put({ sid, cls: x.who.cls, num: +x.who.num, name: x.who.name }); continue; }
+      // 세특: 우리 반 학생이라도 ④에서 추가했거나 글이 있는 학생만
+      if(seteuk && /^[0-9]+$/.test(sid) && (x.keep || String(x.text || '').trim())){
+        const r = d.students.find(s => s.num === +sid);
+        put({ sid, cls: home, num: +sid, name: r ? r.name : '', home: true });
+      }
     }
   }
   return list.sort((a, b) => (a.cls === '' ? 0 : +a.cls) - (b.cls === '' ? 0 : +b.cls) || a.num - b.num);
