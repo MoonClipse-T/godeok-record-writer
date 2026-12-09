@@ -165,6 +165,12 @@ V.write = function(root, params){
     if(f.type === 'subject'){ left.appendChild(subjectBox(subject, dr, save)); continue; }
     left.appendChild(fieldEl(f, dr, save));
   }
+  // 참고 자료 (선택): 이 학생의 보고서·활동지나 수업 자료를 올리면 AI가 함께 읽어요
+  left.appendChild(secHead('참고 자료', '선택 · 이 학생의 보고서·활동지나 수업 자료'));
+  dr.materials = dr.materials || [];
+  left.appendChild(h('div.f', { style:{ marginBottom:'26px' } },
+    h('div.lab', h('span.ask', '올리면 AI가 읽고 활동 내용을 정확히 써요. 이 학생이 한 일은 위 칸과 이 학생의 결과물에 있는 것만 써요.')),
+    SGB.materialsBox(dr.materials, () => save())));
   left.appendChild(secHead(tgts ? '원하는 분량' : '개별 문장 분량'));
 
   // 분량: 자주 쓰는 길이 + 글자 수 직접 입력
@@ -321,11 +327,11 @@ V.write = function(root, params){
   }
   function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
   function makePrompt(extra){
-    return AI.buildPrompt({ area, targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra });
+    return AI.buildPrompt({ area, targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials) });
   }
   async function generate(){
     const lines = collect();
-    if(!hasInput(lines)){ toast('왼쪽 칸을 하나 이상 채워 주세요'); return; }
+    if(!hasInput(lines) && !SGB.materialsText(dr.materials)){ toast('왼쪽 칸을 하나 이상 채우거나 참고 자료를 올려 주세요'); return; }
     const p = makePrompt();
     await runAI(p, () => { lastPrompt = p; });
   }

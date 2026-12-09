@@ -292,6 +292,8 @@ V.bank = function(root, params){
       : '예) 동아리에서 1학기엔 천체 관측 계획 세우고 망원경 다루는 법 배움. 2학기엔 학교 축제 부스 운영함. 관측 일지는 매번 씀.' });
     memo.value = st.planMemo || '';
     memo.addEventListener('input', () => { st.planMemo = memo.value; saveSoon(); });
+    st.materials = st.materials || [];
+    const mats = SGB.materialsBox(st.materials, () => S.save(), { hint: '지도안·활동지·슬라이드·보고서 등 (PDF · 한글 hwpx · 워드 · 파워포인트 · 엑셀)' });
     let count = 5, style = 'same', target = 60;
     const seg = (opts, cur, set) => h('div.seg', opts.map(([v, l]) => h('button' + (v === cur ? '.on' : ''), { type:'button', onclick: e => { set(v); Array.from(e.target.parentNode.children).forEach(b => b.classList.toggle('on', b === e.target)); } }, l)));
     const out = h('div.ai-plan-out');
@@ -299,11 +301,12 @@ V.bank = function(root, params){
     const put = h('button.btn.dark', { style:{ display:'none' } }, '고른 활동 넣기');
     let made = [];
     go.onclick = async () => {
-      if(memo.value.trim().length < 10) return toast('어떤 활동을 했는지 한두 줄 이상 적어 주세요');
+      const refs = SGB.materialsText(st.materials);
+      if(memo.value.trim().length < 10 && !refs) return toast('어떤 활동을 했는지 한두 줄 적거나 수업 자료를 올려 주세요');
       go.disabled = true; clear(go).append(h('span.spin'), ' 쓰는 중…');
       try{
         const have = st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean);
-        const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have }));
+        const txt = await AI.run(AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have, refs }));
         made = AI.splitPlan(txt);
         if(!made.length) throw new Error('활동을 읽지 못했어요. 다시 만들어 주세요.');
         clear(out);
@@ -330,8 +333,9 @@ V.bank = function(root, params){
     const box = h('details.ai-plan' + (empty ? '' : ''), { open: empty || undefined },
       h('summary', h('b', '대충 적으면 AI가 활동과 표현을 써 줘요'), h('span', empty ? '' : ' — 활동을 더 넣을 때')),
       h('div.ai-plan-body',
-        h('p.ai-plan-lead', '이번 학기에 한 수업·활동을 생각나는 대로 적어 주세요. AI가 활동 단위로 나누고, 활동마다 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 적은 사실만 쓰고, 학생 이름은 보내지 않아요.'),
+        h('p.ai-plan-lead', '이번 학기에 한 수업·활동을 생각나는 대로 적거나, 수업 자료를 올려 주세요. AI가 활동 단위로 나누고, 활동마다 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 적은 사실과 자료에 있는 내용만 쓰고, 학생 이름은 보내지 않아요.'),
         memo,
+        h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '선택 · 올리면 AI가 읽고 활동 내용을 더 정확히 써요')), mats),
         h('div.ai-var-opts', { style:{ marginTop:'12px' } },
           h('div', h('span.bank-cap', '활동마다 표현'), seg([[3, '3개'], [5, '5개'], [8, '8개']], count, v => count = v)),
           h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => target = v })),
@@ -424,11 +428,11 @@ V.bank = function(root, params){
     const put = h('button.btn.dark', { style:{ display:'none' } }, '고른 표현 넣기');
     let made = [];
     go.onclick = async () => {
-      if(!have.length && !facts.value.trim() && !String(it.title || '').trim()) return toast('활동 설명이나 기준 표현을 먼저 적어 주세요');
+      if(!have.length && !facts.value.trim() && !String(it.title || '').trim()) return toast('활동 이름이나 설명을 먼저 적어 주세요');
       it.facts = facts.value.trim(); S.save();
       go.disabled = true; clear(go).append(h('span.spin'), ' 쓰는 중…');
       try{
-        const p = AI.variantPrompt({ area: st.area, subj: st.subj, title: it.title, facts: it.facts, base: have.slice(0, 2), have, count, targetChars: target, style });
+        const p = AI.variantPrompt({ area: st.area, subj: st.subj, title: it.title, facts: it.facts, base: have.slice(0, 2), have, count, targetChars: target, style, refs: SGB.materialsText(st.materials) });
         const txt = await AI.run(p);
         made = AI.splitLines(txt).slice(0, room);
         if(!made.length) throw new Error('표현을 읽지 못했어요. 다시 시도해 주세요.');
@@ -446,6 +450,7 @@ V.bank = function(root, params){
     const m = modal('AI로 다른 표현 만들기', h('div.ai-var-box',
       h('p.ai-var-lead', `「${it.title || '이 활동'}」을 서로 다른 표현으로 써요. 입력한 사실만 쓰고, 이미 있는 표현 ${have.length}개와 겹치지 않게 해요. 학생 이름은 보내지 않아요.`),
       h('label.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '활동 설명'), h('span.ask', have.length ? '비워 두면 기준 표현만 보고 써요' : '어떤 활동이었는지 한두 줄')), facts),
+      (() => { st.materials = st.materials || []; return h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '이 묶음에 올린 자료를 함께 읽어요 · 여기서 더 올려도 돼요')), SGB.materialsBox(st.materials, () => S.save())); })(),
       h('div.ai-var-opts',
         h('div', h('span.bank-cap', '개수'), seg([3, 5, 8].filter(n => n <= room).concat(room < 3 ? [room] : []).map(n => [n, n + '개']), count, v => count = v)),
         h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => target = v })),

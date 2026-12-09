@@ -172,6 +172,80 @@ async function rosterFromPdf(file){
   }
   return sortRoster(all);
 }
+/* ───────── 수업·활동 자료 → 글자 (AI가 읽고 쓰도록) ───────── */
+async function loadPdfLib(){
+  for(const b of [new URL('vendor/pdfjs/', location.href).href, 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/']){
+    try{ const lib = await import(b + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = b + 'pdf.worker.min.mjs'; return lib; }catch(e){}
+  }
+  throw new Error('PDF 읽기 도구를 불러오지 못했어요. 내용을 복사해 직접 붙여넣어 주세요.');
+}
+async function pdfText(file){
+  const lib = await loadPdfLib();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+  const out = [];
+  for(let p = 1; p <= Math.min(pdf.numPages, 60); p++){
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    let line = '', lastY = null;
+    const lines = [];
+    for(const it of tc.items){
+      if(!it.str) continue;
+      const y = Math.round(it.transform[5]);
+      if(lastY !== null && Math.abs(y - lastY) > 3){ lines.push(line); line = ''; }
+      line += it.str; lastY = y;
+    }
+    if(line) lines.push(line);
+    out.push(lines.join('\n'));
+  }
+  return out.join('\n\n');
+}
+/* 오피스·한글(hwpx) 문서: 압축 안의 XML에서 글자만 */
+function xmlText(s, paraTags){
+  const doc = xml(s), out = [];
+  const paras = paraTags.flatMap(t => tags(doc, t));
+  if(!paras.length) return doc.documentElement ? doc.documentElement.textContent : '';
+  const own = t => { let n = t.parentNode; while(n && n.localName !== 'p') n = n.parentNode; return n; };
+  for(const p of paras){
+    // 표 칸 안의 문단은 따로 한 줄씩 (바깥 문단에 섞이지 않게)
+    const t = tags(p, 't').filter(x => own(x) === p).map(x => x.textContent).join('').trim();
+    if(t) out.push(t);
+  }
+  return out.join('\n');
+}
+const byNum = (a, b) => (+(a.match(/(\d+)\D*$/) || [0, 0])[1]) - (+(b.match(/(\d+)\D*$/) || [0, 0])[1]);
+async function officeText(file, kind){
+  let z;
+  try{ z = await unzip(await file.arrayBuffer()); }catch(e){ throw new Error(`${file.name}: 파일을 열지 못했어요.`); }
+  if(kind === 'docx') return xmlText(await z.text('word/document.xml') || '', ['p']);
+  if(kind === 'pptx'){
+    const slides = z.names.filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort(byNum);
+    const out = [];
+    for(const [i, n] of slides.entries()){ const t = xmlText(await z.text(n), ['p']); if(t.trim()) out.push(`[${i + 1}쪽]\n${t}`); }
+    return out.join('\n\n');
+  }
+  if(kind === 'hwpx'){
+    const secs = z.names.filter(n => /^Contents\/section\d+\.xml$/i.test(n)).sort(byNum);
+    const out = [];
+    for(const n of secs) out.push(xmlText(await z.text(n), ['p']));
+    return out.join('\n\n');
+  }
+  return '';
+}
+const MATERIAL_ACCEPT = '.pdf,.docx,.pptx,.hwpx,.xlsx,.txt,.md,.csv';
+async function readMaterial(file){
+  const n = file.name.toLowerCase(), ext = (n.match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  let text = '';
+  if(ext === 'pdf') text = await pdfText(file);
+  else if(['docx', 'pptx', 'hwpx'].includes(ext)) text = await officeText(file, ext);
+  else if(ext === 'xlsx') text = (await readXlsx(file)).map(sh => `[${sh.name}]\n` + sh.rows.map(r => r.map(c => String(c == null ? '' : c).trim()).filter(Boolean).join(' | ')).filter(Boolean).join('\n')).join('\n\n');
+  else if(['txt', 'md', 'csv'].includes(ext)) text = await file.text();
+  else if(ext === 'hwp') throw new Error(`${file.name}: 예전 한글(.hwp)은 읽지 못해요. 한글에서 [다른 이름으로 저장 → HWPX 또는 PDF]로 바꿔 올려 주세요.`);
+  else if(['ppt', 'doc', 'xls'].includes(ext)) throw new Error(`${file.name}: 예전 형식이에요. pptx·docx·xlsx나 PDF로 저장해 올려 주세요.`);
+  else if(/^(png|jpe?g|gif|webp|heic|bmp)$/.test(ext)) throw new Error(`${file.name}: 사진은 아직 읽지 못해요. 글자가 있는 PDF·문서로 올리거나 내용을 적어 주세요.`);
+  else throw new Error(`${file.name}: PDF, 한글(hwpx), 워드, 파워포인트, 엑셀, 텍스트 파일만 읽을 수 있어요.`);
+  text = String(text || '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if(text.length < 20) throw new Error(`${file.name}: 글자를 거의 찾지 못했어요. 스캔한 PDF(사진)이면 읽을 수 없어요.`);
+  return { name: file.name, text };
+}
 /* 파일 하나 → 명렬표 */
 async function readRoster(file){
   const n = file.name.toLowerCase();
@@ -279,5 +353,5 @@ function matchActivity(acts, block){
 }
 function guessArea(text){ if(/진로/.test(text)) return '진로'; if(/자치/.test(text)) return '자치'; return '자율'; }
 
-window.SGB_IO = { readXlsx, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
+window.SGB_IO = { readXlsx, readMaterial, MATERIAL_ACCEPT, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
 })();

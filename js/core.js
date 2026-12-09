@@ -224,6 +224,68 @@ function dropZone(title, sub, accept, onFiles, multiple){
   return z;
 }
 
+/* 참고 자료 올리기: 수업·활동 자료(PDF, hwpx, 워드, 파워포인트, 엑셀, 텍스트)에서 글자만 꺼내 AI에게 함께 보내요.
+   list: [{name, text}] 배열(저장 위치는 부르는 쪽), onChange: 바뀌면 저장 */
+const MAT_MAX_FILES = 6, MAT_MAX_CHARS = 20000;
+function materialsBox(list, onChange, opts){
+  opts = opts || {};
+  const chips = h('div.mat-list');
+  const busy = h('span.mat-busy');
+  const draw = () => {
+    clear(chips);
+    list.forEach((m, i) => chips.appendChild(h('span.mat-chip',
+      h('button.mat-name', { type:'button', title:'꺼낸 글자 보기·고치기', onclick: () => view(m) }, m.name),
+      h('span.mat-n', `${m.text.length.toLocaleString()}자${m.cut ? ' (앞부분만)' : ''}`),
+      h('button.mat-x', { type:'button', title:'이 자료 빼기', 'aria-label': m.name + ' 빼기', onclick: () => { list.splice(i, 1); onChange(); draw(); } }, '✕'))));
+  };
+  function view(m){
+    const ta = h('textarea', { rows: 14, style:{ width:'100%', fontSize:'13.5px', lineHeight:'1.65' } }); ta.value = m.text;
+    modal(m.name, h('div',
+      h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, 'AI에게는 아래 글자만 보내요. 학생 이름·개인정보나 필요 없는 부분은 지워 주세요. (명렬표와 ②에 넣은 학생 이름은 자동으로 가려요)'), ta),
+      [{ label:'취소' }, { label:'저장', primary: true, run: () => { m.text = ta.value.trim(); onChange(); draw(); } }]);
+  }
+  async function take(files){
+    const IO = window.SGB_IO;
+    let ok = 0;
+    for(const f of files){
+      if(list.length >= MAT_MAX_FILES){ toast(`자료는 ${MAT_MAX_FILES}개까지 올릴 수 있어요`); break; }
+      busy.textContent = `${f.name} 읽는 중…`;
+      try{
+        const r = await IO.readMaterial(f);
+        const cut = r.text.length > MAT_MAX_CHARS;
+        list.push({ name: r.name, text: cut ? r.text.slice(0, MAT_MAX_CHARS) : r.text, cut: cut || undefined });
+        ok++;
+      }catch(e){ toast(e.message || `${f.name}을 읽지 못했어요`); }
+    }
+    busy.textContent = '';
+    if(ok){ onChange(); draw(); toast(`자료 ${ok}개를 읽었어요. 이름을 누르면 꺼낸 글자를 볼 수 있어요`); }
+  }
+  const pick = async () => { const f = await pickFile(window.SGB_IO.MATERIAL_ACCEPT, true); if(f.length) take(f); };
+  const btn = h('button.btn.sm', { type:'button', onclick: pick }, opts.label || '+ 자료 올리기');
+  const box = h('div.mat-box',
+    h('div.mat-row', btn, h('span.mat-hint', opts.hint || 'PDF · 한글(hwpx) · 워드 · 파워포인트 · 엑셀 · 텍스트'), busy),
+    chips);
+  box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('over'); });
+  box.addEventListener('dragleave', () => box.classList.remove('over'));
+  box.addEventListener('drop', e => { e.preventDefault(); box.classList.remove('over'); const f = Array.from(e.dataTransfer.files || []); if(f.length) take(f); });
+  draw();
+  return box;
+}
+/* 자료들을 프롬프트에 넣을 글로 (모두 합쳐 너무 길면 자름) */
+function materialsText(list, cap){
+  cap = cap || 30000;
+  const parts = []; let n = 0;
+  for(const m of list || []){
+    if(!m || !String(m.text || '').trim()) continue;
+    let t = String(m.text).trim();
+    if(n + t.length > cap) t = t.slice(0, Math.max(0, cap - n)) + ' …(뒤는 생략)';
+    if(!t.trim()) break;
+    parts.push(`〈${m.name}〉\n${t}`); n += t.length;
+    if(n >= cap) break;
+  }
+  return parts.join('\n\n');
+}
+
 /* ── 시드 난수 (배정 섞기용) */
 function rng(seed){
   let a = seed >>> 0 || 1;
@@ -337,5 +399,5 @@ function peopleBox(o){
 }
 
 window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
-  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, rng, uid, endsNominal, lenPick, parsePeople, peopleBox, endDot, tidySentences, joinSentences };
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, materialsBox, materialsText, rng, uid, endsNominal, lenPick, parsePeople, peopleBox, endDot, tidySentences, joinSentences };
 })();
