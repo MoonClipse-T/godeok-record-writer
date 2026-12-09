@@ -318,13 +318,13 @@ async function hwpText(file){
 const BLOCK = new Set(['ADDRESS','ARTICLE','ASIDE','BLOCKQUOTE','BR','DD','DETAILS','DIV','DL','DT','FIGCAPTION','FIGURE','FOOTER','FORM','H1','H2','H3','H4','H5','H6','HEADER','HR','LI','MAIN','NAV','OL','P','PRE','SECTION','SUMMARY','TABLE','TBODY','TD','TFOOT','TH','THEAD','TR','UL','LABEL','BUTTON','OPTION','CAPTION']);
 function htmlText(src){
   const doc = new DOMParser().parseFromString(String(src).replace(/data:[^"'\s)]{200,}/g, ''), 'text/html');
-  doc.querySelectorAll('script,style,noscript,template,svg,canvas,iframe,object,embed,audio,video,link,meta').forEach(x => x.remove());
+  doc.querySelectorAll('script,style,noscript,template,canvas,iframe,object,embed,audio,video,link,meta,defs,clipPath,mask,pattern,symbol').forEach(x => x.remove());   // 그림(svg) 안 글자는 남겨요
   const slides = Array.from(doc.querySelectorAll('section.slide, .slide, section')).filter((x, i, all) => !all.some(y => y !== x && y.contains(x)));
   const walk = (n, out) => {
     if(n.nodeType === 3){ out.push(n.nodeValue.replace(/\s+/g, ' ')); return; }
     if(n.nodeType !== 1) return;
     if(n.tagName === 'IMG'){ const alt = (n.getAttribute('alt') || '').trim(); if(alt) out.push(` [그림: ${alt}] `); return; }
-    const blk = BLOCK.has(n.tagName);
+    const blk = BLOCK.has(n.tagName) || /^(text|tspan|title)$/i.test(n.tagName) && !!n.closest('svg');
     if(blk) out.push('\n');
     for(const c of n.childNodes) walk(c, out);
     if(blk) out.push('\n');
@@ -338,6 +338,37 @@ function htmlText(src){
   }else{ const o = []; walk(doc.body || doc.documentElement, o); body = tidy(o.join('')); }
   return (title.trim() ? `〔${title.trim()}〕\n` : '') + body;
 }
+/* html 자료를 실제로 띄워 보고(스크립트까지 실행) 화면에 만들어진 내용을 읽음.
+   봉인된 창(sandbox, 다른 출처)에서 돌려서 이 사이트의 저장 내용·키에는 손대지 못해요. 안 되면 null. */
+function htmlRendered(src, wait){
+  return new Promise(resolve => {
+    let done = false, fr = null, url = '';
+    const finish = v => { if(done) return; done = true; removeEventListener('message', onMsg); try{ fr && fr.remove(); }catch(e){} if(url) URL.revokeObjectURL(url); resolve(v); };
+    const tag = 'sgb-render-' + Math.random().toString(36).slice(2);
+    const probe = `<script>addEventListener('load',function(){setTimeout(function(){try{var c=document.documentElement.cloneNode(true);c.querySelectorAll('script,style,link,noscript').forEach(function(x){x.remove()});c.querySelectorAll('[src^="data:"]').forEach(function(x){x.removeAttribute('src')});parent.postMessage({tag:'${tag}',html:'<!doctype html>'+c.outerHTML},'*')}catch(e){parent.postMessage({tag:'${tag}',html:null},'*')}},${wait || 2000})});<\/script>`;
+    const html = /<\/body>/i.test(src) ? src.replace(/<\/body>(?![\s\S]*<\/body>)/i, probe + '</body>') : src + probe;
+    const onMsg = e => { if(e.data && e.data.tag === tag) finish(typeof e.data.html === 'string' ? e.data.html : null); };
+    addEventListener('message', onMsg);
+    try{
+      url = URL.createObjectURL(new Blob([html], { type:'text/html;charset=utf-8' }));
+      fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-scripts');   // allow-same-origin 없음 → 이 사이트 저장소에 접근 불가
+      fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1;
+      fr.style.cssText = 'position:fixed;left:-4000px;top:0;width:1280px;height:720px;border:0;visibility:hidden';
+      fr.src = url;
+      document.body.appendChild(fr);
+    }catch(e){ finish(null); }
+    setTimeout(() => finish(null), 9000);
+  });
+}
+async function htmlMaterial(src){
+  let text = htmlText(src);
+  try{
+    const r = await htmlRendered(src);
+    if(r){ const t2 = htmlText(r); if(t2.replace(/\s/g, '').length > text.replace(/\s/g, '').length) text = t2; }
+  }catch(e){}
+  return text;
+}
 const MATERIAL_ACCEPT = '';   // 파일 고르기 창에 모든 파일이 보이게 (못 읽는 파일은 올릴 때 이유를 알려 줘요)
 async function readMaterial(file){
   const n = file.name.toLowerCase(), ext = (n.match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -346,7 +377,7 @@ async function readMaterial(file){
   else if(['docx', 'pptx', 'hwpx'].includes(ext)) text = await officeText(file, ext);
   else if(ext === 'xlsx') text = (await readXlsx(file)).map(sh => `[${sh.name}]\n` + sh.rows.map(r => r.map(c => String(c == null ? '' : c).trim()).filter(Boolean).join(' | ')).filter(Boolean).join('\n')).join('\n\n');
   else if(['txt', 'md', 'csv'].includes(ext)) text = await file.text();
-  else if(['html', 'htm', 'xhtml'].includes(ext)) text = htmlText(await file.text());
+  else if(['html', 'htm', 'xhtml'].includes(ext)) text = await htmlMaterial(await file.text());
   else if(ext === 'hwp') text = await hwpText(file);
   else if(['ppt', 'doc', 'xls'].includes(ext)) throw new Error(`${file.name}: 예전 형식이에요. pptx·docx·xlsx나 PDF로 저장해 올려 주세요.`);
   else if(/^(png|jpe?g|gif|webp|heic|bmp)$/.test(ext)) throw new Error(`${file.name}: 사진은 아직 읽지 못해요. 글자가 있는 PDF·문서로 올리거나 내용을 적어 주세요.`);
