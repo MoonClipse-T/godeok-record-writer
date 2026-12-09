@@ -55,55 +55,76 @@ function strayRecords(){
   return S.d.attendance.records.filter(r => !st.some(s => sameStudent(r, s)));
 }
 
-/* 학생별 활동당 문장 수 */
-function perActFor(s, group){
-  const v = s.per && s.per[group];
-  return v === 0 || v ? +v : +S.d.settings.perActivity;
+/* 학생 한 명에게 넣을 예시문 수 (한 학기 전체 활동 통틀어서)
+   학생별로 정한 값(s.per) → 없으면 반 기본값(settings.pickN) → 없으면 2 */
+function pickNFor(s, group){
+  const v = s && s.per && s.per[group];
+  if(v === 0 || v) return +v;
+  const n = (S.d.settings.pickN || {})[group];
+  return n === 0 || n ? +n : 2;
+}
+function defaultPickN(group){
+  const n = (S.d.settings.pickN || {})[group];
+  return n === 0 || n ? +n : 2;
 }
 
 /* ── 배정 실행
-   반환: { acts, rows:[{student, cells:{actId:{state, why, picks:[sent]}}, text, bytes}], months:{need:[], missing:[]}, usage:{actId:{sentId:n}} } */
+   학생마다 그 학기 활동 전체에서 N개를 골라 활동마다 예시문 1개씩 넣어요.
+   - 그 시간에 없었던 활동(출결)은 고르지 않아요.
+   - 칸을 눌러 '넣음'으로 정한 활동은 꼭 넣고, '뺌'으로 정한 활동은 넣지 않아요.
+   - 덜 쓰인 활동·덜 쓰인 예시문부터 고르고, 앞 학생과 같은 조합은 되도록 피해요.
+   반환: { acts, rows:[{student, cells:{actId:{state, why, picks:[sent], chosen}}, text, bytes, want}], months, usage } */
 function assign(group, term){
   const d = S.d, acts = activitiesFor(group, term).filter(a => a.sentences.length);
   const students = d.students.slice().sort((a, b) => a.num - b.num);
   const rand = rng((+d.settings.seed || 1) * 7919 + (group === 'career' ? 13 : 0) + +term);
-  const usage = {};
-  const rows = students.map(s => ({ student: s, cells: {}, parts: [] }));
-  for(const a of acts){
-    usage[a.id] = {}; a.sentences.forEach(x => usage[a.id][x.id] = 0);
-    let queue = [], last = null;
-    const refill = () => {
-      const q = a.sentences.map(x => x.id);
-      for(let i = q.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
-      if(q.length > 1 && q[0] === last){ q.push(q.shift()); }
-      queue.push(...q);
-    };
-    for(const row of rows){
-      const s = row.student;
+  const usage = {}, actUse = {};
+  acts.forEach(a => { usage[a.id] = {}; actUse[a.id] = 0; a.sentences.forEach(x => usage[a.id][x.id] = 0); });
+  const seen = new Set();
+  const comboKey = list => list.map(a => a.id).sort().join('|');
+  const pickSentence = a => {
+    const min = Math.min(...a.sentences.map(x => usage[a.id][x.id]));
+    const cand = a.sentences.filter(x => usage[a.id][x.id] === min);
+    const x = cand[Math.floor(rand() * cand.length)];
+    usage[a.id][x.id]++;
+    return x;
+  };
+  const rows = students.map(s => {
+    const row = { student: s, cells: {}, parts: [] };
+    const free = [], pinned = [];
+    for(const a of acts){
       const abs = absenceFor(s, a);
       const ov = (d.overrides[s.num] || {})[a.id];
       const auto = abs ? abs.state : 'in';
       let state = auto, manual = false;
       if(ov === 'in' || ov === 'out'){ manual = true; state = ov; }
-      const k = Math.min(perActFor(s, group), a.sentences.length);
-      const cell = { state, auto, why: abs ? abs.why : '', manual, picks: [] };
-      if(state === 'in' && k > 0){
-        const picked = [];
-        let guard = 0;
-        while(picked.length < k && guard++ < 200){
-          if(!queue.length) refill();
-          const idx = queue.findIndex(id => !picked.includes(id));
-          if(idx < 0){ refill(); continue; }
-          picked.push(queue.splice(idx, 1)[0]);
-        }
-        last = picked[picked.length - 1];
-        cell.picks = picked.map(id => a.sentences.find(x => x.id === id)).filter(Boolean);
-        cell.picks.forEach(x => usage[a.id][x.id]++);
-      }
-      row.cells[a.id] = cell;
-      if(state === 'in') row.parts.push(...cell.picks.map(x => x.text));
+      row.cells[a.id] = { state, auto, why: abs ? abs.why : '', manual, picks: [], chosen: false };
+      if(state === 'in') (manual ? pinned : free).push(a);
     }
-  }
+    const want = pickNFor(s, group);
+    row.want = want;
+    const need = Math.max(0, want - pinned.length);
+    // 덜 쓰인 활동부터, 같으면 무작위
+    const order = free.map(a => ({ a, u: actUse[a.id] + rand() * 0.9 })).sort((x, y) => x.u - y.u).map(x => x.a);
+    let pick = order.slice(0, need);
+    if(pick.length && seen.has(comboKey(pinned.concat(pick)))){
+      for(let i = pick.length; i < order.length; i++){
+        const alt = pick.slice(0, -1).concat(order[i]);
+        if(!seen.has(comboKey(pinned.concat(alt)))){ pick = alt; break; }
+      }
+    }
+    const chosen = new Set(pinned.concat(pick).map(a => a.id));
+    if(chosen.size) seen.add(comboKey(acts.filter(a => chosen.has(a.id))));
+    for(const a of acts){                       // 날짜 순서대로 넣어요
+      if(!chosen.has(a.id)) continue;
+      const cell = row.cells[a.id];
+      cell.chosen = true;
+      cell.picks = [pickSentence(a)];
+      actUse[a.id]++;
+      row.parts.push(cell.picks[0].text);
+    }
+    return row;
+  });
   for(const row of rows){
     // 문장 끝마다 온점, 다음 문장 앞에 한 칸
     row.common = SGB.joinSentences(row.parts);
@@ -166,5 +187,5 @@ function lint(text, area, opts){
   return out;
 }
 
-window.SGB_ENGINE = { activitiesFor, absenceFor, assign, coveredMonths, strayRecords, perActFor, lint, todayISO, compactPeriods, sameStudent };
+window.SGB_ENGINE = { activitiesFor, absenceFor, assign, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
 })();

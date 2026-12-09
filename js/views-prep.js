@@ -60,7 +60,7 @@ V.class = function(root){
   }
 
   // 학생 표
-  const per = d.settings.perActivity;
+  const perOf = g => E.defaultPickN(g);
   const listCard = h('div.card', { style:{ marginTop:'16px' } },
     h('div.row', h('h2', `학생 ${d.students.length}명`), h('span.spacer'),
       d.students.length ? h('button.btn.sm.ghost', { onclick: () => {
@@ -71,11 +71,10 @@ V.class = function(root){
           if(d.students.some(s => s.num === l[0].num)){ toast('같은 번호가 이미 있어요'); return false; }
           d.students.push(Object.assign({ per:{}, memo:'' }, l[0])); d.students.sort((a,b)=>a.num-b.num); S.save(); V.rerender(); } }]);
         setTimeout(() => inp.focus(), 30); } }, '+ 학생 추가') : null),
-    h('p.sub', '활동당 예시문 수: 비워 두면 기본값을 따라요. 0으로 두면 공통 예시문을 넣지 않아요(예: 장기 결석 학생).'),
+    h('p.sub', '학생당 예시문 수: 한 학기 활동 전체에서 몇 개를 골라 넣을지예요. 비워 두면 [문장 배정]에서 정한 기본값을 따라요. 0으로 두면 공통 예시문을 넣지 않아요(예: 장기 결석 학생).'),
     h('div.callout', h('span.ic', '①'), h('div',
-      h('p', h('b', '기본: 활동 하나당 예시문 '), h('span.seg', { style:{ marginLeft:'6px' } },
-        [1, 2, 3].map(n => h('button' + (+per === n ? '.on' : ''), { onclick: () => { d.settings.perActivity = n; S.save(); V.rerender(); } }, n + '개'))) ),
-      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 500자예요. 예시문 1개가 보통 90~110자라서, 한 학기 활동이 많으면 1개씩이 안전해요.')))
+      h('p', h('b', `기본: 자율·자치 ${perOf('jayul')}개 · 진로 ${perOf('career')}개`), ' — 각 영역의 [② 문장 배정]에서 바꿀 수 있어요.'),
+      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 500자예요. 예시문 1개가 보통 90~110자라서, 개인 문장까지 생각하면 2~3개가 알맞아요.')))
   );
   if(!d.students.length){
     listCard.appendChild(h('div.empty', h('b', '아직 명렬표가 없어요'), '위에서 명렬표 파일을 올려 주세요.'));
@@ -93,14 +92,14 @@ V.class = function(root){
       ));
     }
     listCard.appendChild(h('div.tbl-wrap', h('table.tbl',
-      h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '자율·자치 예시문/활동'), h('th', '진로 예시문/활동'), h('th', '메모'), h('th', ''))), tb)));
+      h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '자율·자치 예시문 수'), h('th', '진로 예시문 수'), h('th', '메모'), h('th', ''))), tb)));
   }
   root.appendChild(listCard);
   root.appendChild(nextBtn('#attendance', '다음: 출결 올리기'));
 
   function perInput(s, g){
-    return h('input.cell', { type:'number', min:0, max:3, placeholder:`기본 ${per}`, value: (s.per[g] === 0 || s.per[g]) ? s.per[g] : '',
-      onchange: e => { const v = e.target.value; if(v === '') delete s.per[g]; else s.per[g] = Math.max(0, Math.min(3, +v)); S.save(); } });
+    return h('input.cell', { type:'number', min:0, max:10, placeholder:`기본 ${perOf(g)}`, value: (s.per[g] === 0 || s.per[g]) ? s.per[g] : '',
+      onchange: e => { const v = e.target.value; if(v === '') delete s.per[g]; else s.per[g] = Math.max(0, Math.min(10, Math.round(+v))); S.save(); } });
   }
 };
 function sel(opts, cur, onChange, fmt){
@@ -312,7 +311,7 @@ V.assign = function(root, params){
   const group = (params.embed || params.g) === 'career' ? 'career' : 'jayul';
   const term = +(params.term || d.settings.term);
   const go = (g, t) => SGB.go('write-' + g, { t:'assign', term: t });
-  root.appendChild(h('p.tab-lead', '출결과 대조해 그 시간에 있었던 학생에게만 예시문을 넣고, 같은 예시문이 몰리지 않도록 골고루 나눠요. 칸을 눌러 직접 넣고 뺄 수도 있어요.'));
+  root.appendChild(h('p.tab-lead', '학생마다 한 학기 활동 전체에서 정한 개수만큼 활동을 골라, 활동마다 예시문을 하나씩 넣어요. 그 시간에 없었던 활동은 고르지 않고, 학생끼리 같은 내용이 되지 않도록 골고루 섞어요. 칸을 눌러 꼭 넣을 활동·뺄 활동을 직접 정할 수도 있어요.'));
 
   if(!d.students.length){ root.appendChild(h('div.empty', h('b', '명렬표가 먼저 필요해요'), h('a', { href:'#class' }, '우리 반 명렬표 올리기 →'))); return; }
   const R = E.assign(group, term);
@@ -324,15 +323,15 @@ V.assign = function(root, params){
 
   root.appendChild(h('div.row', { style:{ marginBottom:'16px' } },
     termSeg(term, t => go(group, t)),
-    h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '활동당 예시문'),
-    h('div.seg', [1, 2, 3].map(n => h('button' + (+d.settings.perActivity === n ? '.on' : ''), { onclick: () => { d.settings.perActivity = n; S.save(); V.rerender(); } }, n + '개'))),
+    h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '학생당 예시문'),
+    nPick(group, R.acts.length),
     h('span.spacer'),
     h('button.btn.sm', { onclick: () => { d.settings.seed = (+d.settings.seed || 1) + 1; S.save(); V.rerender(); toast('예시문 배정을 다시 섞었어요'); } }, '↻ 다시 섞기'),
     h('button.btn.sm.dark', { onclick: () => exportCsv(R, group, term) }, '엑셀용 내려받기')));
 
   // 요약
   root.appendChild(h('div.grid.g5', { style:{ marginBottom:'16px' } },
-    stat(R.acts.length, '예시문 있는 활동'), stat(d.students.length, '학생'), stat(outs, '출결로 뺀 칸'),
+    stat(R.acts.length, '예시문 있는 활동'), stat(`${E.defaultPickN(group)}개`, '학생당 예시문'), stat(outs, '출결로 뺀 칸'),
     stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '500자 초과 학생', over ? 'var(--err)' : null)));
 
   // 출결 달 확인
@@ -349,9 +348,9 @@ V.assign = function(root, params){
 
   // 대조 격자
   const legend = h('div.row', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 8px' } },
-    h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
-    h('span', h('span.cellmark.man', '✎'), ' 직접 바꿈'), h('span', h('span.cellmark.na', '?'), ' 확인 필요(교시 정보 부족)'),
-    h('span.spacer'), h('span', '칸을 누르면 넣음 ↔ 뺌이 바뀌어요'));
+    h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.skip', '·'), ' 참석, 이번엔 안 넣음'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
+    h('span', h('span.cellmark.man', '✎'), ' 직접 정함'), h('span', h('span.cellmark.na', '?'), ' 확인 필요(교시 정보 부족)'),
+    h('span.spacer'), h('span', '칸을 누르면 꼭 넣기 ↔ 빼기, 한 번 더 누르면 자동으로'));
   const thead = h('thead', h('tr', h('th', '번호'), h('th', '이름'),
     R.acts.map(a => h('th.c', { title: `${a.name} · ${fmtDate(a.date)} ${a.periods.map(SGB.periodLabel).join('·')}` }, `${fmtDate(a.date, 'short').replace(/\(.\)/, '')}`, h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
     h('th', '글자수')));
@@ -359,9 +358,10 @@ V.assign = function(root, params){
     h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
     R.acts.map(a => {
       const c = r.cells[a.id];
-      const cls = c.manual ? 'man' : c.state === 'in' ? 'in' : c.state === 'out' ? 'out' : 'na';
-      const mark = c.manual ? (c.state === 'in' ? '✓' : '✕') : c.state === 'in' ? (c.picks.map(p => a.sentences.indexOf(p) + 1).join('·') || '✓') : c.state === 'out' ? '✕' : '?';
-      const tip = [a.name, c.why ? '출결: ' + c.why : '', c.manual ? '직접 바꿈 (다시 누르면 자동으로)' : '', c.picks.length ? `예시문 ${c.picks.map(p => a.sentences.indexOf(p) + 1).join(', ')}번` : ''].filter(Boolean).join('\n');
+      const no = c.picks.map(p => a.sentences.indexOf(p) + 1).join('·');
+      const cls = c.manual ? 'man' : c.chosen ? 'in' : c.state === 'in' ? 'skip' : c.state === 'out' ? 'out' : 'na';
+      const mark = c.manual ? (c.chosen ? no || '✓' : '✕') : c.chosen ? no : c.state === 'in' ? '·' : c.state === 'out' ? '✕' : '?';
+      const tip = [a.name, c.why ? '출결: ' + c.why : '', c.manual ? (c.chosen ? '꼭 넣기로 정함' : '빼기로 정함') + ' (다시 누르면 자동으로)' : '', c.chosen ? `예시문 ${no}번` : c.state === 'in' ? '참석했지만 이번엔 고르지 않음 — 누르면 꼭 넣어요' : ''].filter(Boolean).join('\n');
       return h('td.c', { title: tip, onclick: () => toggle(r.student, a, c) }, h('span.cellmark.' + cls, String(mark)));
     }),
     h('td', { style:{ whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums', color: r.bytes > limit ? 'var(--err)' : 'var(--steel)', fontSize:'12.5px' } }, `${Math.ceil(r.bytes / 3)}자`)
@@ -378,7 +378,7 @@ V.assign = function(root, params){
       h('div.tbl-wrap', h('table.tbl', h('thead', h('tr', h('th', '학생'), h('th', '활동'), h('th', '활동 교시'), h('th', '출결'), h('th', '결과'))),
         h('tbody', outList.map(({ r, a, c }) => h('tr', h('td', `${r.student.num} ${r.student.name}`), h('td', a.name), h('td', `${fmtDate(a.date, 'short')} ${a.periods.map(SGB.periodLabel).join('·')}`),
           h('td', { style:{ fontSize:'13px' } }, c.why || '-'),
-          h('td', h('span.tag.' + (c.state === 'in' ? 'ok' : c.state === 'out' ? 'stop' : 'check'), c.manual ? (c.state === 'in' ? '직접 넣음' : '직접 뺌') : c.state === 'out' ? '뺌' : '확인 필요(지금은 뺌)')))))))));
+          h('td', h('span.tag.' + (c.state === 'in' ? 'ok' : c.state === 'out' ? 'stop' : 'check'), c.manual ? (c.state === 'in' ? '꼭 넣기로 정함' : '직접 뺌') : c.state === 'out' ? '뺌' : '확인 필요(지금은 뺌)')))))))));
   }
 
   // 결과
@@ -391,7 +391,8 @@ V.assign = function(root, params){
   root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl', h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '문장'), h('th', '분량'), h('th', ''))),
     h('tbody', R.rows.map(r => h('tr',
       h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
-      h('td.txt', !Object.values(r.cells).some(c => c.state === 'in') && R.acts.length >= 3 ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', '모든 활동 불참 — 사유 입력 필요 (예: 장기결석으로 활동 내용이 없음.)')) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, r.common] : h('span.muted', '(넣을 문장 없음)')),
+      h('td.txt', !Object.values(r.cells).some(c => c.state === 'in') && R.acts.length >= 3 ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', '모든 활동 불참 — 사유 입력 필요 (예: 장기결석으로 활동 내용이 없음.)'))
+        : r.parts.length < r.want && Object.values(r.cells).some(c => c.state === 'in') ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', `참석한 활동이 적어 예시문 ${r.parts.length}개만 넣었어요 (정한 수 ${r.want}개)`)) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, r.common] : h('span.muted', '(넣을 문장 없음)')),
       h('td', { style:{ whiteSpace:'nowrap', fontSize:'12.5px', color: r.bytes > L * 3 ? 'var(--err)' : 'var(--steel)' } }, `${Math.ceil(r.bytes / 3)}/${L}자`, h('br'), `${r.bytes}B`),
       h('td', h('button.btn.sm', { onclick: () => copyText(r.text) }, '복사'))))))));
   root.appendChild(h('div.callout', { style:{ marginTop:'16px' } }, h('span.ic', '※'), h('div',
@@ -401,10 +402,21 @@ V.assign = function(root, params){
   function toggle(s, a, c){
     const o = d.overrides[s.num] = d.overrides[s.num] || {};
     if(c.manual) delete o[a.id];
-    else o[a.id] = c.state === 'in' ? 'out' : 'in';
+    else o[a.id] = c.chosen ? 'out' : 'in';
     S.save(); V.rerender(true);
   }
 };
+/* 학생당 예시문 수: 1~4개 버튼 + 직접 입력 */
+function nPick(group, nActs){
+  const d = S.d, cur = E.defaultPickN(group);
+  const setN = v => { v = Math.max(0, Math.min(10, Math.round(+v))); if(isNaN(v)) return; d.settings.pickN = Object.assign({}, d.settings.pickN, { [group]: v }); S.save(); V.rerender(true); };
+  const inp = h('input.len-in', { type:'number', min:0, max:10, step:1, inputmode:'numeric', placeholder:'직접', 'aria-label':'학생당 예시문 수 직접 입력', value: [1, 2, 3, 4].includes(cur) ? '' : cur,
+    onchange: e => { if(e.target.value !== '') setN(e.target.value); } });
+  return h('div.len-pick',
+    h('div.seg', [1, 2, 3, 4].map(n => h('button' + (cur === n ? '.on' : ''), { type:'button', onclick: () => setN(n) }, n + '개'))),
+    h('span.len-or', '또는'), inp, h('span.len-unit', '개'),
+    nActs && cur > nActs ? h('span.tag.check', `활동이 ${nActs}개뿐이라 최대 ${nActs}개`) : null);
+}
 function short(n){ n = n.replace(/교육|예방|및|\s/g, ''); return n.length > 6 ? n.slice(0, 6) + '…' : n; }
 function stat(v, label, color){ return h('div.card', { style:{ padding:'16px' } }, h('div.stat', h('b', { style: color ? { color } : null }, v), h('span', label))); }
 function exportCsv(R, group, term){
