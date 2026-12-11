@@ -800,3 +800,7 @@ body.dragging-file .mat-box .mat-drop{color:var(--blue-link);font-weight:600}
 .sci-x{margin:0;padding-left:18px;font-size:13px;color:var(--slate);line-height:1.7}
 .sci-ex{background:var(--canvas);padding:8px 12px}
 @media (max-width:640px){.sci-pairs li{grid-template-columns:1fr;gap:2px}}
+.ask-talk{margin-top:16px;padding-top:14px;border-top:1px dashed var(--hair)}
+.ask-talk .ask-ai{margin-top:8px}
+.ask-log{margin:6px 0 0;padding-left:20px;font-size:13px;color:var(--slate);line-height:1.6}
+.ask-log:empty{display:none}
