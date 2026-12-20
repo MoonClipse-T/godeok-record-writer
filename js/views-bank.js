@@ -115,7 +115,9 @@ function dupMap(st, grp){
   for(const list of by.values()) if(list.length > 1) for(const s of list) res.set(s.id, list.filter(x => x !== s));
   return res;
 }
-const who = s => `${s.cls ? s.cls + '반 ' : ''}${s.num}번`;
+const numTxt = SGB.numTxt;
+const who = s => `${s.cls ? s.cls + '반 ' : ''}${numTxt(s.num) ? numTxt(s.num) + '번' : ''}`.trim();
+const whoName = s => numTxt(s.num) ? who(s) : `${who(s)} ${s.name}`.trim();   // 번호 없는 학생은 이름으로 가려요
 
 function newStudent(s){ return { id: uid('bs'), cls: s.cls || '', num: +s.num, name: s.name || '', pre:'', post:'', picks:{} }; }
 function rosterGroup(){
@@ -560,9 +562,9 @@ V.bank = function(root, params){
       grp ? h('button.btn.sm', { onclick: () => addStudents(grp) }, '학생 더 넣기') : null,
       grp ? h('button.btn.ghost.sm', { onclick: () => groupMenu(grp) }, '묶음 이름·지우기') : null);
   }
-  const PEOPLE_HINT = '반 번호 이름 · 9반 4번 이름 · 9-4 이름 · 학번(10904) 이름 모두 돼요. 엑셀에서 반·번호·이름 열을 그대로 복사해도 돼요.';
+  const PEOPLE_HINT = '반과 이름만 적으면 돼요 (9 김○○ · 9반 김○○). 번호가 있는 명단(반 번호 이름, 학번 이름)을 그대로 붙여넣어도 읽어요.';
   function addGroup(){
-    const box = SGB.peopleBox({ needCls: true });
+    const box = SGB.peopleBox({ needCls: true, noNum: true });
     const nm = h('input', { type:'text', placeholder:'비워 두면 반 이름으로 (예: 9·10반)' });
     const d = S.d;
     modal('학생 묶음 추가', h('div',
@@ -572,16 +574,17 @@ V.bank = function(root, params){
       [d.students.length && st.area !== 'seteuk' ? { label:'명렬표에서 가져오기', run: () => { const g = rosterGroup(); st.groups.push(g); S.save(); nav({ t:'students', g: g.id }); } } : null,
        { spacer: true }, { label:'취소' },
        { label:'이 명단으로 만들기', primary: true, run: () => {
-         const { list, bad } = box.get(); if(!list.length){ toast('반·번호·이름을 찾지 못했어요. 아래 미리보기를 확인해 주세요'); return false; }
+         const { list, bad } = box.get(); if(!list.length){ toast('반·이름을 찾지 못했어요. 아래 미리보기를 확인해 주세요'); return false; }
+         SGB.autoNum(st.area, list);
          const cls = [...new Set(list.map(s => s.cls).filter(c => c !== ''))].sort((a, b) => a - b);
          const g = { id: uid('bg'), name: nm.value.trim() || (cls.length ? cls.join('·') + '반' : `묶음 ${st.groups.length + 1}`), students: list.map(newStudent) };
          st.groups.push(g); S.save(); nav({ t:'students', g: g.id });
          toast(bad.length ? `${list.length}명 넣었어요 · 못 읽은 ${bad.length}줄은 뺐어요` : `${list.length}명 넣었어요`); } }].filter(Boolean));
   }
   function addStudents(g){
-    const box = SGB.peopleBox({ rows: 6, needCls: g.students.some(s => s.cls) });
+    const box = SGB.peopleBox({ rows: 6, needCls: g.students.some(s => s.cls), noNum: true });
     modal(`${g.name}에 학생 더 넣기`, h('div.f', h('div.lab', h('span.ask', PEOPLE_HINT)), box.el), [{ label:'취소' }, { label:'넣기', primary: true, run: () => {
-      const list = box.get().list.filter(s => !g.students.some(x => x.num === s.num && String(x.cls) === String(s.cls)));
+      const list = SGB.autoNum(st.area, box.get().list).filter(s => !g.students.some(x => x.num === s.num && String(x.cls) === String(s.cls)));
       if(!list.length){ toast('새로 넣을 학생이 없어요'); return false; }
       g.students.push(...list.map(newStudent)); S.save(); V.rerender(true); toast(`${list.length}명 넣었어요`); } }]);
   }
@@ -620,16 +623,17 @@ V.bank = function(root, params){
 
     const dups = dupMap(st, grp);
     const hasCls = grp.students.some(s => s.cls);
+    const hasNum = grp.students.some(s => numTxt(s.num));   // 번호 없이 넣은 묶음이면 번호 칸을 숨겨요
     const rowsUpd = new Map();
     const tbody = h('tbody');
     const refreshAll = () => { const dm = dupMap(st, grp); for(const [id, fn] of rowsUpd) fn(dm); };
     for(const s of grp.students){
       const len = h('td.len'), stat = h('td.stat');
       const tr = h('tr',
-        hasCls ? h('td.num', s.cls || '') : null, h('td.num', s.num), h('td.nm', s.name),
+        hasCls ? h('td.num', s.cls || '') : null, hasNum ? h('td.num', numTxt(s.num)) : null, h('td.nm', s.name),
         items.map(it => {
           const p = (s.picks || {})[it.id] || {};
-          const sel = h('select.pick', { 'aria-label': `${s.num}번 ${it.title || ''} 표현` },
+          const sel = h('select.pick', { 'aria-label': `${s.name} ${it.title || ''} 표현` },
             h('option', { value:'' }, '—'),
             it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null));
           const tip = () => { const v = it.vars.find(x => x.id === sel.value); sel.title = v ? v.text : '고르지 않음'; sel.classList.toggle('empty', !sel.value); };
@@ -646,14 +650,14 @@ V.bank = function(root, params){
         len.classList.toggle('over', over);
         clear(stat);
         const same = dm.get(s.id);
-        if(same) stat.appendChild(h('span.tag.stop', { title: '완성 문장이 똑같아요. 표현을 하나 바꾸거나 개인 문장을 넣어 주세요.' }, same.map(who).join(', ') + '과 같음'));
+        if(same) stat.appendChild(h('span.tag.stop', { title: '완성 문장이 똑같아요. 표현을 하나 바꾸거나 개인 문장을 넣어 주세요.' }, same.map(whoName).join(', ') + '과 같음'));
         tr.classList.toggle('dup', !!same); tr.classList.toggle('over', over);
       };
       rowsUpd.set(s.id, upd); upd(dups);
       tbody.appendChild(tr);
     }
     root.appendChild(h('div.tbl-wrap.bank-wrap', h('table.tbl.bank-grid',
-      h('thead', h('tr', hasCls ? h('th', '반') : null, h('th', '번호'), h('th', '이름'),
+      h('thead', h('tr', hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'),
         items.map(it => h('th.c', { title: it.title || '' }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'))),
         h('th', '개인 문장'), h('th', '분량'), h('th', ''))),
       tbody)));
@@ -679,7 +683,7 @@ V.bank = function(root, params){
     // 반·번호·이름 고치기 (잘못 읽힌 명단 바로잡기)
     const oldKey = draftKey(st, s);
     const clsIn = h('input', { type:'number', min: 1, max: 40, value: s.cls, placeholder:'반', 'aria-label':'반' });
-    const numIn = h('input', { type:'number', min: 1, max: 99, value: s.num, 'aria-label':'번호' });
+    const numIn = h('input', { type:'number', min: 1, max: 99, value: numTxt(s.num), placeholder:'없음', 'aria-label':'번호' });
     const nameIn = h('input', { type:'text', value: s.name, 'aria-label':'이름' });
     const idRow = h('div.own-id',
       h('label', h('span', '반'), clsIn), h('label', h('span', '번호'), numIn), h('label.grow', h('span', '이름'), nameIn),
@@ -688,8 +692,10 @@ V.bank = function(root, params){
         grp.students = grp.students.filter(x => x !== s); S.save(); m.close(); V.rerender(true);
       } }, '이 학생 빼기'));
     const applyId = () => {
-      const c = clsIn.value === '' ? '' : Math.round(+clsIn.value), n = Math.round(+numIn.value), nmv = nameIn.value.replace(/\s/g, '');
-      if(!(n >= 1 && n <= 99) || !nmv || (c !== '' && !(c >= 1 && c <= 40))){ toast('반(1~40)·번호(1~99)·이름을 확인해 주세요'); return false; }
+      const c = clsIn.value === '' ? '' : Math.round(+clsIn.value), nmv = nameIn.value.replace(/\s/g, '');
+      // 번호를 비워 두면 번호 없는 학생 (안에서 쓰는 임시 번호는 그대로)
+      const n = numIn.value.trim() === '' ? (numTxt(s.num) ? SGB.autoNum(st.area, [{ cls: c, num: 0, name: nmv }])[0].num : s.num) : Math.round(+numIn.value);
+      if(!(n >= 1) || (numIn.value.trim() !== '' && n > 99) || !nmv || (c !== '' && !(c >= 1 && c <= 40))){ toast('반(1~40)·이름을 확인해 주세요 (번호는 1~99, 없으면 비워 두기)'); return false; }
       s.cls = c; s.num = n; s.name = nmv;
       const nk = draftKey(st, s), b = S.d.drafts[st.area] || {};
       if(nk !== oldKey && b[oldKey] && !b[nk]){ b[nk] = b[oldKey]; delete b[oldKey]; if(b[nk].who) b[nk].who = { cls: c, num: n, name: nmv }; }
@@ -741,7 +747,7 @@ V.bank = function(root, params){
       '②에서 표현을 바꾸면 함께 바뀌어요. ④에서 선생님이 직접 고친 학생은 고친 글을 그대로 둬요.'))));
     root.appendChild(h('div.bank-tools',
       edited.length ? h('button.btn.primary.sm', { onclick: () => overwrite(edited) }, `④에서 고치거나 지운 ${edited.length}명도 이 문장으로…`) : null,
-      h('button.btn.sm', { onclick: () => copyText(rows.map(r => [r.s.cls, r.s.num, r.s.name, r.t].join('\t')).join('\n')) }, '표 전체 복사 (엑셀에 붙여넣기)'),
+      h('button.btn.sm', { onclick: () => copyText(rows.map(r => [r.s.cls, numTxt(r.s.num), r.s.name, r.t].join('\t')).join('\n')) }, '표 전체 복사 (엑셀에 붙여넣기)'),
       h('button.btn.sm', { onclick: () => exportCsv(rows) }, '엑셀용 내려받기'),
       h('span.spacer'),
       h('span.bank-legend', h('mark.own', '개인 문장'), ' = 앞·뒤 개인 문장과 추가기록')));
@@ -753,10 +759,10 @@ V.bank = function(root, params){
         const same = dm.get(r.s.id);
         const ls = r.t ? E.lint(r.t, st.area, { limitChars: LIM }).filter(x => x.level === 'stop') : [];
         return h('tr' + (same ? '.dup' : ''),
-          hasCls ? h('td.num', r.s.cls) : null, h('td.num', r.s.num), h('td.nm', r.s.name),
+          hasCls ? h('td.num', r.s.cls) : null, h('td.num', numTxt(r.s.num)), h('td.nm', r.s.name),
           h('td.txt', ps.length ? ps.map((x, i) => [i ? ' ' : null, x.own ? h('mark.own', x.t) : h('span', x.t)]) : h('span.muted', '(아직 고른 표현이 없어요)'),
             r.full !== r.t && r.t ? h('div.res-flags', h('span.tag.gray', { title: r.full }, '다른 묶음 문장과 이어져 ④에 들어가요')) : null,
-            same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(who).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
+            same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(whoName).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
           h('td.len' + (r.b > LIM * 3 ? '.over' : ''), r.t ? `${Math.ceil(r.b / 3)}/${LIM}자` : ''),
           h('td.state', r.state === 'in' ? h('span.tag.ok', '들어감') : r.state === 'edited' ? h('span.tag.check', { title:'④에서 선생님이 고친 글이 있어서 그대로 뒀어요' }, '④에서 고침') : r.state === 'off' ? h('span.tag.gray', { title:'④나 [내가 쓴 글]에서 지워서 넣지 않아요' }, '지움') : ''),
           h('td.acts', r.t ? h('button.btn.sm', { onclick: () => copyText(r.t) }, '복사') : null,
@@ -787,7 +793,7 @@ V.bank = function(root, params){
   function exportCsv(rows){
     const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
     const lines = [['반', '번호', '이름', '문장', '글자수(한글 환산)', 'Byte'].map(q).join(',')];
-    for(const r of rows) lines.push([r.s.cls, r.s.num, r.s.name, r.t, Math.ceil(r.b / 3), r.b].map(q).join(','));
+    for(const r of rows) lines.push([r.s.cls, numTxt(r.s.num), r.s.name, r.t, Math.ceil(r.b / 3), r.b].map(q).join(','));
     download(`문장은행_${setLabel(st).replace(/[\\/:*?"<>|\s]+/g, '_')}_${grp.name.replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
 };

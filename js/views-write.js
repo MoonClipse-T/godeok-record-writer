@@ -21,7 +21,8 @@ V.write = function(root, params){
   if(bankArea && V.bankSync) V.bankSync();          // ②에서 고른 문장을 ④·내가 쓴 글로
   const students = peopleFor(area, subject, bankArea);
   const multiCls = students.some(s => !s.home);
-  const label = s => `${multiCls && s.cls !== '' ? s.cls + '반 ' : ''}${s.num}번 ${s.name}`;
+  const numTxt = SGB.numTxt;   // 번호 없이 넣은 학생은 번호를 보여 주지 않아요
+  const label = s => `${multiCls && s.cls !== '' ? s.cls + '반 ' : ''}${numTxt(s.num) ? numTxt(s.num) + '번 ' : ''}${s.name}`;
   const student = params.s === '' ? null : (params.s === undefined ? students[0] : students.find(s => s.sid === String(params.s))) || null;
   const key = student ? (area === 'seteuk' ? `${student.sid}|${subject}` : student.sid) : (area === 'seteuk' ? `_|${subject}` : '_');
   const bucket = d.drafts[area] = d.drafts[area] || {};
@@ -297,7 +298,7 @@ V.write = function(root, params){
       h('p.sub', area === 'seteuk' ? `${subject} 과목 기준` : '학생 이름을 누르면 바로 이동해요'),
       h('div.chips', students.map(s => h('span.chip' + (s === student ? '.on' : ''), {
         style: hasText(area, s, subject) && s !== student ? { background:'var(--t-mint)', borderColor:'transparent', color:'var(--d-mint)' } : null,
-        onclick: () => nav({ s: s.sid }) }, multiCls && s.cls !== '' ? `${s.cls}-${s.num} ${s.name}` : `${s.num} ${s.name}`)))));
+        onclick: () => nav({ s: s.sid }) }, numTxt(s.num) ? (multiCls && s.cls !== '' ? `${s.cls}-${s.num} ${s.name}` : `${s.num} ${s.name}`) : `${s.cls !== '' ? s.cls + '반 ' : ''}${s.name}`)))));
   }
 
   /* 동작 */

@@ -54,7 +54,7 @@ function collect(){
   items.sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.subj.localeCompare(b.subj, 'ko') || (a.num === null) - (b.num === null) || (+a.cls || 0) - (+b.cls || 0) || (a.num || 0) - (b.num || 0));
   return items;
 }
-const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${it.num}번${it.name ? ' ' + it.name : ''}`;
+const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${SGB.numTxt(it.num) ? it.num + '번' : ''}${it.name ? ' ' + it.name : ''}`.trim();
 /* 학생부에 들어갈 글 전체 (자율·자치 / 진로는 개인 문장 + 공통 예시문) */
 const full = it => it.common ? SGB.joinSentences(it.ownFirst ? [it.dr.text, it.common] : [it.common, it.dr.text]) : String(it.dr.text || '');
 const stopCount = it => E.lint(full(it), it.area, { limitChars: it.lim }).filter(x => x.level === 'stop').length;
