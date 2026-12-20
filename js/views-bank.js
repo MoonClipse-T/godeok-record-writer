@@ -351,7 +351,7 @@ V.bank = function(root, params){
     const pulled = () => (P.from && st.items.find(x => x.id === P.from)) || null;   // 아래에서 다시 올려 다듬는 활동
     let made = [];
     // again: 다시 올린 활동을 이어서 다듬을 때 — 그 활동을 만들 때의 이야기와 지금 표현 개수를 그대로 써요 (위 칸에 적힌 다른 활동 이야기와 섞이지 않게)
-    const planOf = again => AI.planPrompt({ area: st.area, subj: st.subj, memo: again && P.from ? P.memo || '' : memo.value, count: again && P.from && made.length ? made[0].vars.length : count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
+    const planOf = again => AI.planPrompt({ area: st.area, subj: st.subj, memo: again && P.from ? P.memo || '' : memo.value, count: again && P.from && made.length ? made[0].vars.length : count, skip: again && P.from && made.length ? made[0].vars : [], targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
     const talk = askBox('plan:' + st.id, P, () => planOf(true));
     const show = txt => {
         made = AI.splitPlan(txt);

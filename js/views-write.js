@@ -201,6 +201,8 @@ V.write = function(root, params){
   // 그동안 AI에게 고쳐 달라고 했던 요청: 다음 초안부터 알아서 반영 (누르면 목록을 보고 지울 수 있어요)
   const nAsk = AI.myAsks({ area }).length;
   const styleTag = nAsk ? h('button.tag.sky', { type:'button', style:{ border:0, cursor:'pointer' }, title:'선생님이 그동안 AI에게 고쳐 달라고 했던 요청을 기억해 두고, 처음부터 반영해 써요. 눌러서 확인하고 지울 수 있어요.', onclick: () => showAsks() }, `내 요청 반영 · ${nAsk}`) : null;
+  const nMine = AI.myStyle({ area, subj: subject, skip: [dr.text] }).length;
+  const mineTag = nMine ? h('span.tag.sky', { title:'선생님이 이 기기에서 확정해 둔 완성 문장과 표현 중 가까운 것을 AI가 알아서 찾아 문체를 따라 써요. 내용은 가져오지 않아요. 무엇을 보내는지는 [AI에게 보내는 내용]에서 볼 수 있어요.' }, `내 글 반영 · ${nMine}`) : null;
   function showAsks(){
     const box = h('div');
     const draw = () => {
@@ -233,7 +235,7 @@ V.write = function(root, params){
       h('label', h('input', { type:'checkbox', checked: !!dr.checks[k], onchange: e => { dr.checks[k] = e.target.checked; save(); } }), h('span', l))));
 
   const paper = h('div.paper',
-    h('div.paper-head', h('b', '완성 문장'), h('span.spacer', { style:{ flex:1 } }), styleTag, modeTag),
+    h('div.paper-head', h('b', '완성 문장'), h('span.spacer', { style:{ flex:1 } }), mineTag, styleTag, modeTag),
     ta,
     h('div.meter', h('div.meter-bar', meterBar), meterTxt),
     notesBox,
@@ -350,7 +352,7 @@ V.write = function(root, params){
   }
   function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
   function makePrompt(extra){
-    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials) });
+    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials), current: dr.text });
   }
   async function generate(){
     const lines = collect();
@@ -375,7 +377,7 @@ V.write = function(root, params){
       const out = await AI.run(prompt, { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } });
       const r = AI.splitResult(out);
       if(!r.text) throw new Error('빈 답이 왔어요. 다시 시도해 주세요.');
-      ta.value = r.text; dr.text = r.text; dr.notes = r.notes; dr.checks = {};
+      ta.value = r.text; dr.text = r.text; dr.aiText = r.text; dr.notes = r.notes; dr.checks = {};   // aiText: AI가 쓴 그대로인지(고쳤는지) 가리는 데 써요
       Array.from(verify.querySelectorAll('input')).forEach(i => i.checked = false);
       save(); refresh(); renderNotes(); after && after();
       toast(ta.isConnected ? '초안이 준비됐어요. 꼭 읽고 고쳐 주세요' : `${student ? label(student) + ' ' : ''}${A.name} 초안이 준비됐어요. 저장해 뒀어요`);
