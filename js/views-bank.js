@@ -35,18 +35,21 @@ function go(p){
 
 /* 학생마다: 어떤 활동은 일부러 빼기(SKIP), 활동을 잇는 순서 바꾸기(stu.order = 활동 id 순서) */
 const SKIP = 'x';
+/* 학생 묶음마다 넣을 활동 고르기: grp.off = 이 묶음에서 통째로 빼는 활동 id (예: 1학년용 활동을 2학년 묶음에서 빼기) */
+const itemsFor = (st, grp) => st.items.filter(it => filled(it).length && !((grp && grp.off) || []).includes(it.id));
+const offOf = (st, stu) => new Set(((st.groups || []).find(g => g.students.includes(stu)) || {}).off || []);
 function ordered(st, stu){
   const o = stu.order;
   if(!o || !o.length) return st.items;
   const at = id => { const i = o.indexOf(id); return i < 0 ? 1e6 : i; };
   return st.items.slice().sort((a, b) => at(a.id) - at(b.id) || st.items.indexOf(a) - st.items.indexOf(b));
 }
-const orderText = (st, stu) => ordered(st, stu).filter(it => filled(it).length).map(it => st.items.indexOf(it) + 1);
+const orderText = (st, stu) => { const off = offOf(st, stu); return ordered(st, stu).filter(it => filled(it).length && !off.has(it.id)).map(it => st.items.indexOf(it) + 1); };
 const isMoved = (st, stu) => orderText(st, stu).some((n, i, a) => i && a[i - 1] > n);
 function shuffle(a, rand){ a = a.slice(); for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 /* 묶음 전체: 학생마다 활동 순서를 다르게 섞기 (가능한 순서를 골고루 돌려 써요) */
 function shuffleOrders(st, grp){
-  const ids = st.items.filter(it => filled(it).length).map(it => it.id);
+  const ids = itemsFor(st, grp).map(it => it.id);
   const rand = SGB.rng((Date.now() & 0xffffff) + 11);
   let prev = '';
   for(const s of grp.students){
@@ -57,7 +60,7 @@ function shuffleOrders(st, grp){
 }
 /* 묶음 전체: 학생마다 활동 n개를 무작위로 빼기 (활동마다 빠지는 학생 수가 비슷하게) */
 function randomSkip(st, grp, n){
-  const items = st.items.filter(it => filled(it).length);
+  const items = itemsFor(st, grp);
   const rand = SGB.rng((Date.now() & 0xffffff) + 13);
   const cnt = new Map(items.map(it => [it.id, 0]));
   for(const s of grp.students){
@@ -73,7 +76,9 @@ function parts(st, stu){
   const out = [];
   const push = (t, own) => { t = SGB.tidySentences(SGB.endDot(t)); if(t) out.push({ t, own }); };   // 조각마다 끝에 온점
   push(stu.pre, true);
+  const off = offOf(st, stu);
   for(const it of ordered(st, stu)){
+    if(off.has(it.id)) continue;   // 이 묶음에서 통째로 뺀 활동
     const p = (stu.picks || {})[it.id] || {};
     const v = it.vars.find(x => x.id === p.v);   // 일부러 뺀 활동(SKIP)은 맞는 표현이 없어 저절로 빠져요
     if(v) push(v.text, false);
@@ -101,7 +106,7 @@ const blankDraft = () => ({ fields:{}, subj:{}, officer:[], checks:{}, text:'', 
 
 /* ── 골고루 배정: 표현을 고르게 쓰고, 같은 조합이 생기지 않게 */
 function autoAssign(st, grp, onlyEmpty){
-  const items = st.items.filter(it => filled(it).length);
+  const items = itemsFor(st, grp);
   const rand = SGB.rng((Date.now() & 0xffffff) + 7);
   const studs = grp.students;
   items.forEach((it, j) => {
@@ -641,8 +646,21 @@ V.bank = function(root, params){
         h('button.btn.primary', { onclick: addGroup }, '+ 학생 묶음 추가')));
       return;
     }
-    const items = st.items.filter(it => filled(it).length);
-    if(!items.length){ root.appendChild(h('div.empty', h('b', '먼저 활동마다 표현을 적어 주세요'), h('button.btn.primary', { onclick: () => nav({ t:'items' }) }, '① 활동과 표현으로'))); return; }
+    const all = st.items.filter(it => filled(it).length);
+    if(!all.length){ root.appendChild(h('div.empty', h('b', '먼저 활동마다 표현을 적어 주세요'), h('button.btn.primary', { onclick: () => nav({ t:'items' }) }, '① 활동과 표현으로'))); return; }
+    // 이 묶음에 넣을 활동: 눌러서 켜고 끄기 (끈 활동은 이 묶음 학생 모두에게서 빠지고, 표에서도 칸이 사라져요)
+    const items = itemsFor(st, grp);
+    if(all.length > 1){
+      const offN = all.length - items.length;
+      const setOff = ids => { grp.off = ids; if(!ids.length) delete grp.off; S.save(); V.rerender(true); };
+      root.appendChild(h('div.bank-tools', { style:{ alignItems:'flex-start' } },
+        h('span.bank-cap', { style:{ paddingTop:'6px' }, title:'학년·반마다 한 활동이 다를 때, 이 묶음 학생들에게 넣을 활동만 켜 두세요' }, `「${grp.name}」에 넣을 활동`),
+        h('div.chips.sm', { style:{ flex:1 } }, all.map(it => { const on = items.includes(it); return h('span.chip' + (on ? '.on' : ''), {
+          title: on ? '누르면 이 묶음 학생 모두에게서 이 활동을 빼요' : '누르면 이 묶음에 다시 넣어요',
+          onclick: () => { const cur = new Set(grp.off || []); on ? cur.add(it.id) : cur.delete(it.id); if(cur.size >= all.length){ toast('활동을 하나는 남겨 주세요'); return; } setOff(all.filter(x => cur.has(x.id)).map(x => x.id)); toast(on ? `「${it.title || '활동'}」을 이 묶음에서 뺐어요` : `「${it.title || '활동'}」을 이 묶음에 다시 넣었어요`); } },
+          `${st.items.indexOf(it) + 1}. ${it.title || '활동'}`); })),
+        offN ? h('button.btn.ghost.sm', { onclick: () => setOff([]) }, '모두 넣기') : null));
+    }
 
     root.appendChild(h('div.bank-tools',
       h('button.btn.primary.sm', { onclick: () => { autoAssign(st, grp, true); S.save(); V.rerender(true); toast('빈 칸을 골고루 채웠어요'); } }, '빈 칸 골고루 채우기'),
