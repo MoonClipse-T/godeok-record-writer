@@ -745,7 +745,24 @@ V.bank = function(root, params){
     const vs = filled(it);
     const boxes = grp.students.map(s => ({ s, cb: h('input', { type:'checkbox', checked: ((s.picks || {})[it.id] || {}).v !== SKIP || undefined }) }));
     const count = h('b');
-    const upd = () => { count.textContent = `${boxes.filter(b => b.cb.checked).length} / ${boxes.length}명에게 넣기`; };
+    // 학생마다: 지금 들어가 있는 활동(번호+표현 글자)과, 체크한 대로 넣었을 때의 분량
+    const others = itemsFor(st, grp);
+    const longest = Math.max(0, ...vs.map(v => neisBytes(SGB.endDot(v.text)) + 1));
+    const paintInfo = b => {
+      if(!b.info) return;
+      const tags = others.map(o => {
+        const p = (b.s.picks || {})[o.id] || {}, k = o.vars.findIndex(v => v.id === p.v), me = o === it;
+        const on = me ? b.cb.checked : k >= 0;
+        if(!on) return null;
+        return h('span' + (me ? '.me' : ''), `${st.items.indexOf(o) + 1}${k >= 0 ? letter(k) : ''}`);
+      }).filter(Boolean);
+      const had = vs.some(v => v.id === ((b.s.picks || {})[it.id] || {}).v);
+      let bytes = neisBytes(compose(st, b.s));
+      if(b.cb.checked && !had) bytes += longest;                                    // 새로 넣으면 늘어날 만큼(가장 긴 표현 기준)
+      if(!b.cb.checked && had) bytes -= neisBytes(SGB.endDot(vs.find(v => v.id === b.s.picks[it.id].v).text)) + 1;
+      clear(b.info).append(...(tags.length ? tags : [h('span', '없음')]), h('i' + (bytes > LIM * 3 ? '.over' : ''), `${b.cb.checked && !had ? '약 ' : ''}${Math.max(0, bytes).toLocaleString()} B`));
+    };
+    const upd = () => { count.textContent = `${boxes.filter(b => b.cb.checked).length} / ${boxes.length}명에게 넣기`; boxes.forEach(paintInfo); };
     boxes.forEach(b => b.cb.addEventListener('change', upd));
     const all = on => { boxes.forEach(b => b.cb.checked = on); upd(); };
     upd();
@@ -755,9 +772,10 @@ V.bank = function(root, params){
       h('div.row', { style:{ gap:'8px', marginBottom:'8px' } }, count, h('span.spacer'),
         h('button.btn.sm', { type:'button', onclick: () => all(true) }, '모두 넣기'),
         h('button.btn.sm', { type:'button', onclick: () => all(false) }, '모두 빼기')),
-      h('div', { style:{ maxHeight:'44vh', overflow:'auto', borderTop:'1px solid var(--hair)', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(150px, 1fr))' } },
-        boxes.map(b => h('label', { style:{ display:'flex', gap:'8px', alignItems:'center', padding:'7px 6px', borderBottom:'1px solid var(--hair-soft)', cursor:'pointer', fontSize:'14px' } }, b.cb,
-          h('span', `${hasCls && b.s.cls ? b.s.cls + '반 ' : ''}${numTxt(b.s.num) ? numTxt(b.s.num) + '번 ' : ''}${b.s.name}`))))),
+      h('div', { style:{ maxHeight:'44vh', overflow:'auto', borderTop:'1px solid var(--hair)', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(210px, 1fr))' } },
+        boxes.map(b => h('label', { style:{ display:'flex', gap:'8px', alignItems:'flex-start', padding:'7px 6px', borderBottom:'1px solid var(--hair-soft)', cursor:'pointer', fontSize:'14px' } }, b.cb,
+          h('span', { style:{ minWidth:0 } }, `${hasCls && b.s.cls ? b.s.cls + '반 ' : ''}${numTxt(b.s.num) ? numTxt(b.s.num) + '번 ' : ''}${b.s.name}`, b.info = h('span.col-have'))))),
+      h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:'8px 0 0' } }, '이름 아래는 그 학생에게 지금 들어가 있는 활동이에요 (활동 번호와 고른 표현). 굵은 것이 지금 고르는 활동, 숫자는 체크한 대로 넣었을 때의 분량이에요.')),
       [{ label:'이 묶음에서 칸 숨기기', run: () => { const all2 = st.items.filter(x => filled(x).length); if(itemsFor(st, grp).length <= 1){ toast('활동을 하나는 남겨 주세요'); return false; } grp.off = all2.filter(x => (grp.off || []).includes(x.id) || x === it).map(x => x.id); S.save(); V.rerender(true); toast(`「${it.title || '활동'}」을 이 묶음에서 뺐어요`); } },
        { spacer: true }, { label:'취소' },
        { label:'적용', primary: true, run: () => {
@@ -775,6 +793,7 @@ V.bank = function(root, params){
          }
          S.save(); V.rerender(true); toast(`${no}번 활동을 ${nOn}명에게 넣었어요`);
        } }]);
+    upd();   // 창이 만들어진 뒤 학생별 현황 그리기
   }
   function ownCount(s){ return [s.pre, s.post].concat(Object.values(s.picks || {}).map(p => p.add)).filter(x => String(x || '').trim()).length; }
 
