@@ -386,6 +386,24 @@ async function readMaterial(file){
   if(text.length < 20) throw new Error(`${file.name}: 글자를 거의 찾지 못했어요. 스캔한 PDF(사진)이면 읽을 수 없어요.`);
   return { name: file.name, text };
 }
+/* 사이트 주소 → 자료 파일. 브라우저가 직접 그 주소를 읽어 와요 (서버를 거치지 않음).
+   깃허브 페이지처럼 다른 사이트에서 읽기를 허용한 곳만 돼요. 막힌 곳은 저장(Ctrl+S)해서 html 파일로 올리도록 안내. */
+async function urlFile(u){
+  let url;
+  try{ url = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u); }catch(e){ throw new Error(`${u}: 주소를 확인해 주세요`); }
+  let res;
+  try{ res = await fetch(url.href, { credentials:'omit' }); }
+  catch(e){ throw new Error(`${url.host}: 이 주소는 여기서 바로 읽을 수 없어요 (주소가 틀렸거나, 그 사이트나 지금 이 화면이 막아 둠). 그 페이지를 열어 Ctrl+S로 저장한 html 파일을 올려 주세요.`); }
+  if(!res.ok) throw new Error(`${url.href}: 페이지를 찾지 못했어요 (${res.status})`);
+  const last = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || url.host);
+  if(!/html/i.test(res.headers.get('content-type') || '')) return new File([await res.blob()], last);   // PDF·문서 파일 주소면 그 파일 그대로
+  let src = await res.text();
+  // 띄워 볼 때 그 사이트의 스크립트·자료를 제 주소에서 불러오도록
+  const base = `<base href="${url.href.replace(/"/g, '&quot;')}">`;
+  src = /<head[^>]*>/i.test(src) ? src.replace(/<head[^>]*>/i, m => m + base) : base + src;
+  const title = ((src.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  return new File([src], (title || last).slice(0, 60) + '.html', { type:'text/html' });
+}
 /* 파일 하나 → 명렬표 */
 async function readRoster(file){
   const n = file.name.toLowerCase();
@@ -493,5 +511,5 @@ function matchActivity(acts, block){
 }
 function guessArea(text){ if(/진로/.test(text)) return '진로'; if(/자치/.test(text)) return '자치'; return '자율'; }
 
-window.SGB_IO = { readXlsx, readMaterial, MATERIAL_ACCEPT, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
+window.SGB_IO = { readXlsx, readMaterial, urlFile, MATERIAL_ACCEPT, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
 })();
