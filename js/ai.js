@@ -210,10 +210,15 @@ function refinePrompt(base, current, ask){
   ]};
 }
 /* 만든 결과에 교사가 이어서 지시 → 대화를 이어 다시 쓰기 (같은 출력 형식) */
-function askAgain(prev, answer, ask){
+function askAgain(prev, answer, ask, keep, prior){
+  // prior: 이 글에 교사가 앞서 했던 요청들 (대화가 끊겼다 이어질 때 — 다시 올렸거나 새로고침한 뒤 — AI가 잊지 않게 다시 알려 줘요)
+  const before = prior && prior.length ? `[교사가 이 글에 앞서 했던 요청 — 이미 반영된 것이며 앞으로도 계속 지킬 것]\n${prior.map(x => '- ' + x).join('\n')}\n\n` : '';
+  // keep: 교사가 이미 확정해 둔 글을 다듬는 중 → 요청한 부분만 고치고 나머지는 글자 그대로
   const msgs = (prev.messages || [{ role:'user', content: prev.user }]).concat(
     { role:'assistant', content: mask(answer) },
-    { role:'user', content: mask(`[교사의 추가 요청]\n${ask}\n\n이 요청을 반영해 바로 앞과 똑같은 출력 형식으로 전부 다시 써 주세요. 작성 원칙은 그대로 지키고, 입력과 자료에 없는 사실은 보태지 마세요.`) });
+    { role:'user', content: mask(keep
+      ? `${before}[교사의 추가 요청]\n${ask}\n\n바로 앞의 글은 교사가 이미 확정해서 쓰고 있는 글입니다. 새로 쓰지 말고, 이 요청에 해당하는 부분만 고쳐 주세요. 요청과 관계없는 표현과 문장은 한 글자도 바꾸지 말고 그대로 다시 적습니다. 요청이 표현의 수를 바꾸라는 것이 아니면 표현의 개수와 순서도 그대로 둡니다. 출력 형식은 바로 앞과 똑같이 하고, 입력과 자료에 없는 사실은 보태지 마세요.`
+      : `${before}[교사의 추가 요청]\n${ask}\n\n이 요청을 반영해 바로 앞과 똑같은 출력 형식으로 전부 다시 써 주세요. 작성 원칙은 그대로 지키고, 입력과 자료에 없는 사실은 보태지 마세요.`) });
   return { system: prev.system, messages: msgs };
 }
 /* 문장 은행: 같은 활동을 서로 다른 표현 여러 개로 */

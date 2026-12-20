@@ -321,7 +321,7 @@ V.bank = function(root, params){
       if(!ask) return toast('어떻게 고칠지 적어 주세요');
       if(!store.txt) return;
       AI.learnAsk(ask, st.area, st.subj);   // 다음부터는 처음부터 반영
-      run('ask', AI.askAgain(job.conv || base(), store.txt, ask), (store.asks || []).concat(ask));
+      run('ask', AI.askAgain(job.conv || base(), store.txt, ask, !!store.from, job.conv ? null : store.asks), (store.asks || []).concat(ask));   // 아래에서 다시 올린 활동은 요청한 부분만 고쳐요
     };
     t.btn.onclick = send;
     input.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); send(); } });
@@ -346,10 +346,12 @@ V.bank = function(root, params){
     const go = h('button.btn.primary', '활동 하나로 표현 쓰기');
     const put = h('button.btn.dark', { style:{ display:'none' } }, '이 활동 넣기');
     const putNew = h('button.btn', { style:{ display:'none' } }, '새 활동으로 넣기');
+    const undoUp = h('button.btn.ghost', { style:{ display:'none' }, title:'다듬던 것을 버리고, 아래 활동은 그대로 둬요' }, '올린 것 취소');
     const pulled = () => (P.from && st.items.find(x => x.id === P.from)) || null;   // 아래에서 다시 올려 다듬는 활동
     let made = [];
-    const planOf = () => AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
-    const talk = askBox('plan:' + st.id, P, planOf);
+    // again: 다시 올린 활동을 이어서 다듬을 때 — 그 활동을 만들 때의 이야기와 지금 표현 개수를 그대로 써요 (위 칸에 적힌 다른 활동 이야기와 섞이지 않게)
+    const planOf = again => AI.planPrompt({ area: st.area, subj: st.subj, memo: again && P.from ? P.memo || '' : memo.value, count: again && P.from && made.length ? made[0].vars.length : count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
+    const talk = askBox('plan:' + st.id, P, () => planOf(true));
     const show = txt => {
         made = AI.splitPlan(txt);
         if(!made.length) throw new Error('활동을 읽지 못했어요. 다시 만들어 주세요.');
@@ -367,19 +369,21 @@ V.bank = function(root, params){
         });
         put.style.display = '';
         put.textContent = pulled() ? '이 활동에 다시 넣기' : '이 활동 넣기';
-        putNew.style.display = pulled() ? '' : 'none';
+        putNew.style.display = undoUp.style.display = pulled() ? '' : 'none';
     };
     talk.show = show;
-    talk.sync = running => { go.disabled = !!running; clear(go).append(...(running === 'go' ? [h('span.spin'), ' 쓰는 중…'] : [made.length ? '다시 만들기' : '활동 하나로 표현 쓰기'])); };
+    // 다시 올린 활동을 다듬는 동안에는 [다시 만들기]를 숨겨요 (누르면 통째로 새로 써서 다듬던 글이 사라지니까)
+    talk.sync = running => { go.disabled = !!running; go.style.display = pulled() ? 'none' : ''; clear(go).append(...(running === 'go' ? [h('span.spin'), ' 쓰는 중…'] : [made.length ? '다시 만들기' : '활동 하나로 표현 쓰기'])); };
     talk.paint();
+    undoUp.onclick = () => { if(JOBS.get('plan:' + st.id).running) return toast('AI가 쓰는 중이에요. 끝난 뒤에 눌러 주세요'); talk.clear(); delete P.from; delete P.memo; S.save(); V.rerender(true); };
     go.onclick = () => {
       if(memo.value.trim().length < 10 && !SGB.materialsText(st.materials)) return toast('어떤 활동을 했는지 한두 줄 적거나 수업 자료를 올려 주세요');
-      talk.go(planOf());
+      talk.go(planOf(false));
     };
     const insert = asNew => {
       const pick = Array.from(out.querySelectorAll('input[type=checkbox]')).filter(x => x.checked).map(x => made[+x.dataset.k]);
       if(!pick.length) return toast('넣을 활동을 골라 주세요');
-      const src = { memo: st.planMemo || '', asks: (P.asks || []).slice() };   // 나중에 다시 올려 이어서 다듬을 때 써요
+      const src = { memo: (P.from ? P.memo : st.planMemo) || '', asks: (P.asks || []).slice() };   // 나중에 다시 올려 이어서 다듬을 때 써요
       const old = asNew ? null : pulled();
       if(old){
         // 다시 올렸던 활동은 그 자리에 고쳐 넣어요 (표현 자리를 지켜서 학생별로 고른 것이 남아요)
@@ -390,7 +394,7 @@ V.bank = function(root, params){
         st.items = st.items.filter(it => String(it.title || '').trim() || filled(it).length);   // 비어 있는 활동 칸은 정리
         pick.forEach(a => st.items.push({ id: uid('bi'), title: a.title, facts: a.facts, src, vars: a.vars.slice(0, MAXV).map(t => ({ id: uid('bv'), text: t })) }));
       }
-      talk.clear(); delete P.from; S.save();
+      talk.clear(); delete P.from; delete P.memo; S.save();
       toast(old ? '다듬은 내용을 그 활동에 다시 넣었어요' : `활동 ${pick.length}개와 표현을 넣었어요. 더 다듬으려면 [↑ AI와 이어서 다듬기]를 눌러요`); V.rerender(true);
     };
     put.onclick = () => insert(false);
@@ -405,7 +409,7 @@ V.bank = function(root, params){
           h('div', h('span.bank-cap', '활동마다 표현'), seg([[3, '3개'], [5, '5개'], [8, '8개']], count, v => { count = P.count = v; saveSoon(); })),
           h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => { target = P.target = v; saveSoon(); } })),
           h('div', h('span.bank-cap', '갈래'), seg([['same', '표현만 다르게'], ['level', '수준별 (잘함→노력)']], style, v => { style = P.style = v; saveSoon(); }))),
-        h('div.row', { style:{ marginTop:'14px', gap:'8px' } }, go, put, putNew),
+        h('div.row', { style:{ marginTop:'14px', gap:'8px' } }, go, put, putNew, undoUp),
         out, talk.el));
     return box;
   }
@@ -457,7 +461,7 @@ V.bank = function(root, params){
       if(P.txt && P.from !== it.id && !(await confirmBox('위로 올리기', '위 AI 칸에 아직 넣지 않은 결과가 있어요. 그 결과를 지우고 이 활동을 올릴까요?', '올리기'))) return;
       P.txt = `## ${String(it.title || '').trim() || '활동'}\n${it.facts ? '설명: ' + it.facts + '\n' : ''}${filled(it).map(v => '- ' + v.text.trim()).join('\n')}`;
       P.asks = ((it.src || {}).asks || []).slice(); P.from = it.id;
-      if(it.src && it.src.memo) st.planMemo = it.src.memo;   // 이 활동을 만들 때 적었던 이야기
+      P.memo = (it.src && it.src.memo) || [it.title, it.facts].filter(Boolean).join('. ');   // 이 활동을 만들 때 적었던 이야기 (없으면 활동 이름과 설명)
       job.conv = null;
       S.save(); V.rerender(false); toast('위로 올렸어요. 이어서 고쳐 달라고 해 보세요');
     };
