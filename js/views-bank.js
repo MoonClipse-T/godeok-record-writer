@@ -692,17 +692,17 @@ V.bank = function(root, params){
           sum.textContent = !on.size ? '활동을 하나 이상 골라 주세요.' : !ok ? `1~${on.size} 사이로 적어 주세요.` : n === on.size ? `고른 활동 ${on.size}개를 모든 학생에게 넣어요.` : `고른 활동 ${on.size}개 중에서 학생마다 ${n}개씩 넣어요. 활동 하나에 약 ${Math.round(grp.students.length * n / on.size)}명씩 들어가요. 고르지 않은 활동은 그대로 둬요.`;
         };
         nIn.addEventListener('input', upd); upd();
-        modal('활동 무작위로 넣기', h('div',
-          h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '어떤 활동들 가운데서 뽑을지 고르고(눌러서 켜고 끄기), 학생마다 몇 개씩 넣을지 적어 주세요. 뽑힌 활동은 표현을 골고루 넣고, 안 뽑힌 활동은 그 학생에게서 빼요(✕).'),
+        modal('활동 N개씩 무작위 배정', h('div',
+          h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '예: 1~5번 활동 중 2개씩을 모든 학생에게 무작위로. 뽑을 대상인 활동만 켜 두고(눌러서 켜고 끄기), 학생마다 몇 개씩 넣을지 적어 주세요. 학생마다 서로 다른 활동이 뽑히고, 뽑힌 활동은 표현(A, B, C…)도 골고루 들어가요. 안 뽑힌 활동은 그 학생에게서 빠져요(✕).'),
           chips,
-          h('label', { style:{ display:'flex', gap:'10px', alignItems:'center', fontSize:'14px', marginTop:'14px' } }, '이 중에서 학생마다', nIn, '개씩 넣기'),
+          h('label', { style:{ display:'flex', gap:'10px', alignItems:'center', fontSize:'14px', marginTop:'14px' } }, '켜 둔 활동 중에서 모든 학생에게', nIn, '개씩'),
           sum),
-          [{ label:'취소' }, { label:'넣기', primary: true, run: () => {
+          [{ label:'취소' }, { label:'무작위로 배정', primary: true, run: () => {
             const n = Math.round(+nIn.value);
             if(!on.size || !(n >= 1 && n <= on.size)){ toast('활동과 개수를 확인해 주세요'); return false; }
             randomPick(st, grp, items.filter(it => on.has(it)), n); S.save(); V.rerender(true); toast(`활동 ${on.size}개 중 ${n}개씩 무작위로 넣었어요. 다시 누르면 다르게 뽑아요`);
           } }]);
-      } }, '활동 무작위로 넣기'),
+      } }, '활동 N개씩 무작위 배정'),
       anySkip ? h('button.btn.ghost.sm', { onclick: () => { grp.students.forEach(s => Object.values(s.picks || {}).forEach(p => { if(p.v === SKIP) p.v = ''; })); S.save(); V.rerender(true); toast('뺀 칸을 되돌렸어요. [빈 칸 골고루 채우기]로 채워요'); } }, '뺀 것 되돌리기') : null));
 
     // 표현 한눈에 보기
@@ -762,7 +762,6 @@ V.bank = function(root, params){
     const vs = filled(it);
     const boxes = grp.students.map(s => ({ s, cb: h('input', { type:'checkbox', checked: ((s.picks || {})[it.id] || {}).v !== SKIP || undefined }) }));
     const count = h('b');
-    const randN = h('input', { type:'number', min: 1, max: grp.students.length, placeholder:'몇', 'aria-label':'무작위로 넣을 학생 수', style:{ width:'64px', padding:'6px 8px' } });
     // 학생마다: 지금 들어가 있는 활동(번호+표현 글자)과, 체크한 대로 넣었을 때의 분량
     const others = itemsFor(st, grp);
     const longest = Math.max(0, ...vs.map(v => neisBytes(SGB.endDot(v.text)) + 1));
@@ -788,13 +787,6 @@ V.bank = function(root, params){
     modal(`${no}. ${it.title || '활동'} — 넣을 학생 고르기`, h('div',
       h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '이 활동을 넣을 학생만 체크해 주세요. 체크한 학생은 표현을 골고루 받고(이미 고른 표현은 그대로), 체크를 뺀 학생은 이 활동이 빠져요(✕).'),
       h('div.row', { style:{ gap:'8px', marginBottom:'8px' } }, count, h('span.spacer'),
-        randN, h('button.btn.sm', { type:'button', title:'적은 수만큼 학생을 무작위로 골라 체크해요. 지금 넣은 활동이 적은 학생부터 뽑아요.', onclick: () => {
-          const n = Math.round(+randN.value);
-          if(!(n >= 1 && n <= boxes.length)) return toast(`1~${boxes.length} 사이로 적어 주세요`);
-          const have = b => itemsFor(st, grp).filter(o => o !== it && o.vars.some(v => v.id === ((b.s.picks || {})[o.id] || {}).v)).length;
-          const order = shuffle(boxes, Math.random).sort((x, y) => have(x) - have(y));
-          boxes.forEach(b => b.cb.checked = false); order.slice(0, n).forEach(b => b.cb.checked = true); upd();
-        } }, '명 무작위로'),
         h('button.btn.sm', { type:'button', onclick: () => all(true) }, '모두 넣기'),
         h('button.btn.sm', { type:'button', onclick: () => all(false) }, '모두 빼기')),
       h('div', { style:{ maxHeight:'44vh', overflow:'auto', borderTop:'1px solid var(--hair)', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(210px, 1fr))' } },
