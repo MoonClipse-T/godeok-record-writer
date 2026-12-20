@@ -733,7 +733,16 @@ V.bank = function(root, params){
           const extra = p.add && p.add.trim();
           return h('td.c', sel, extra ? h('span.add-dot', { title:'추가기록: ' + p.add }, '+') : null);
         }),
-        h('td', h('button.btn.sm.own-btn', { onclick: () => personal(s, items, () => { refreshAll(); }) }, ownCount(s) ? `개인 문장 ${ownCount(s)}` : '+ 개인 문장')),
+        h('td', { style:{ whiteSpace:'nowrap' } }, h('button.btn.sm.own-btn', { onclick: () => personal(s, items, () => { refreshAll(); }) }, ownCount(s) ? `개인 문장 ${ownCount(s)}` : '+ 개인 문장'),
+          // 이 학생만: 들어가 있는 활동을 잇는 순서 섞기 (누를 때마다 다시 섞여요)
+          h('button.btn.ghost.sm', { title:'이 학생만 활동을 잇는 순서를 섞어요. 누를 때마다 다시 섞여요.', style:{ marginLeft:'4px' }, onclick: () => {
+            const has = items.filter(it => it.vars.some(v => v.id === ((s.picks || {})[it.id] || {}).v)).map(it => it.id);
+            if(has.length < 2) return toast('활동이 두 개 이상 들어가 있어야 순서를 섞을 수 있어요');
+            const now = ordered(st, s).map(it => it.id).filter(id => has.includes(id)).join();
+            let o = shuffle(has, Math.random);
+            for(let k = 0; k < 8 && o.join() === now; k++) o = shuffle(has, Math.random);
+            s.order = o; S.save(); refreshAll();
+          } }, '⇄ 순서')),
         len, stat);
       const upd = dm => {
         const t = compose(st, s), b = neisBytes(t), over = b > LIM * 3;
@@ -742,7 +751,8 @@ V.bank = function(root, params){
         clear(stat);
         const same = dm.get(s.id);
         if(same) stat.appendChild(h('span.tag.stop', { title: '완성 문장이 똑같아요. 표현을 하나 바꾸거나 개인 문장을 넣어 주세요.' }, same.map(whoName).join(', ') + '과 같음'));
-        if(isMoved(st, s)) stat.appendChild(h('span.tag.gray', { title:'이 학생은 활동을 이 순서로 이어 붙여요' }, '순서 ' + orderText(st, s).join('·')));
+        const seq = orderText(st, s).filter(n => { const it = st.items[n - 1]; return it.vars.some(v => v.id === ((s.picks || {})[it.id] || {}).v); });   // 이 학생에게 실제로 들어간 활동의 순서
+        if(seq.some((n, i) => i && seq[i - 1] > n)) stat.appendChild(h('button.tag.gray', { type:'button', style:{ border:0, cursor:'pointer' }, title:'이 학생은 활동을 이 순서로 이어 붙여요. 누르면 이 학생만 원래 순서로 돌아가요.', onclick: () => { delete s.order; S.save(); refreshAll(); } }, '순서 ' + seq.join('·') + ' ✕'));
         tr.classList.toggle('dup', !!same); tr.classList.toggle('over', over);
       };
       rowsUpd.set(s.id, upd); upd(dups);
