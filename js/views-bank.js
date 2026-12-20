@@ -320,6 +320,7 @@ V.bank = function(root, params){
       const ask = input.value.trim();
       if(!ask) return toast('어떻게 고칠지 적어 주세요');
       if(!store.txt) return;
+      AI.learnAsk(ask, st.area, st.subj);   // 다음부터는 처음부터 반영
       run('ask', AI.askAgain(job.conv || base(), store.txt, ask), (store.asks || []).concat(ask));
     };
     t.btn.onclick = send;
@@ -345,7 +346,7 @@ V.bank = function(root, params){
     const go = h('button.btn.primary', '활동 하나로 표현 쓰기');
     const put = h('button.btn.dark', { style:{ display:'none' } }, '이 활동 넣기');
     let made = [];
-    const planOf = () => AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, about: memo.value, count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
+    const planOf = () => AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
     const talk = askBox('plan:' + st.id, P, planOf);
     const show = txt => {
         made = AI.splitPlan(txt);

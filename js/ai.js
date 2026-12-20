@@ -105,37 +105,32 @@ function sim(a, b){
   return n ? 2 * hit / n : 0;
 }
 
-/* ── 내 문체: 교사가 이 기기에서 직접 쓰거나 고친 예전 문장을 알아서 찾아 AI에게 문체 예시로 보여 줘요
-   고르는 칸은 없어요. 같은 영역·과목이고 지금 쓰는 내용과 가까운 글부터 몇 개만.
-   AI가 쓴 그대로(고치지 않은 초안)와 ②에서 표현만 이어 붙인 글은 교사의 글이 아니므로 빼요. */
-const STYLE_MAX = 4, STYLE_MIN_LEN = 40, STYLE_CUT = 400;
-function myStyle(p){
-  // p: {area, subj, about(지금 쓰는 내용), current(지금 칸의 글 — 빼고 찾기)}
-  const cur = String(p.current || '').trim(), pool = [];
-  for(const [area, bucket] of Object.entries(S.d.drafts || {})){
-    for(const [key, dr] of Object.entries(bucket || {})){
-      const t = String((dr && dr.text) || '').trim();
-      if(t.length < STYLE_MIN_LEN || t === cur) continue;
-      if(dr.aiText && t === String(dr.aiText).trim()) continue;      // AI 초안 그대로
-      if(dr.fromBank && t === String(dr.fromBank).trim()) continue;  // ②의 표현을 이어 붙인 그대로
-      const subj = area === 'seteuk' ? key.split('|')[1] || '' : '';
-      const score = (area === p.area ? 1 : 0) + (p.subj && subj === p.subj ? .5 : 0) + sim(p.about, t) + (dr.aiText ? .2 : 0);   // AI 초안을 고쳐 쓴 글은 문체가 가장 잘 드러나요
-      pool.push({ t, score });
-    }
-  }
-  pool.sort((a, b) => b.score - a.score);
-  const out = [];
-  for(const x of pool){
-    if(out.length >= STYLE_MAX) break;
-    if(out.some(o => sim(o, x.t) > .8)) continue;   // 거의 같은 글은 하나만
-    out.push(x.t.length > STYLE_CUT ? x.t.slice(0, STYLE_CUT) + '…' : x.t);
-  }
-  return out;
+/* ── 내 요청: 교사가 AI 초안을 보고 고쳐 달라고 적었던 말을 이 기기에 모아 두고, 다음부터는 처음부터 반영해 써요
+   고르는 칸은 없어요. 비슷한 요청은 하나로 묶고, 자주 한 요청·같은 영역의 요청부터 몇 개만 보내요. */
+const ASK_MAX = 8, ASK_KEEP = 200, ASK_SAME = .7;
+function learnAsk(ask, area, subj){
+  const t = String(ask || '').replace(/\s+/g, ' ').trim();
+  if(t.length < 4 || t.length > 200 || /^전체 분량을/.test(t)) return;   // [맞추기] 버튼의 글자 수 맞춤은 그때뿐인 요청
+  const list = S.d.asks = S.d.asks || [];
+  list.push({ t, area: area || '', subj: subj || '', at: Date.now() });
+  if(list.length > ASK_KEEP) list.splice(0, list.length - ASK_KEEP);
+  S.save();
 }
-function styleBlock(p){
-  const mine = myStyle(p);
+function myAsks(p){
+  // → [{t, n}] 자주·최근에 한 요청부터
+  const groups = [];
+  for(const x of (S.d.asks || []).slice().reverse()){   // 최근 것의 말을 대표로
+    const g = groups.find(g => sim(g.t, x.t) >= ASK_SAME);
+    if(g){ g.n++; if(p && x.area === p.area) g.here = true; }
+    else groups.push({ t: x.t, n: 1, here: !!(p && x.area === p.area), order: groups.length });
+  }
+  return groups.sort((a, b) => (b.n + (b.here ? .5 : 0)) - (a.n + (a.here ? .5 : 0)) || a.order - b.order).slice(0, ASK_MAX);
+}
+function forgetAsk(t){ S.d.asks = (S.d.asks || []).filter(x => sim(x.t, t) < ASK_SAME); S.save(); }
+function askBlock(p){
+  const mine = myAsks(p);
   if(!mine.length) return '';
-  return `\n\n[이 교사가 직접 쓰거나 고친 예전 문장 — 문체 참고용]\n같은 교사가 다른 학생에게 쓴 문장이다. 문장 길이와 호흡, 서술 순서, 자주 쓰는 어휘와 종결 표현 같은 글버릇만 따른다. 여기 나온 활동·사실·평가 내용은 이번에 쓸 내용이 아니므로 절대 가져오지 않고, 구절을 그대로 베끼지도 않는다. 작성 원칙과 어긋나는 부분은 따르지 않는다.\n${mine.map((t, i) => `${i + 1}. ${t}`).join('\n')}`;
+  return `\n\n[이 교사가 그동안 AI 초안을 보고 고쳐 달라고 했던 요청 — 이번에는 처음부터 반영]\n글쓰기 방식(구체성, 어조, 서술 순서, 강조할 점, 피할 표현 등)에 관한 요청은 처음부터 반영해 쓴다. 특정 활동·사실에 관한 요청이거나 이번 입력과 맞지 않는 요청은 무시한다. 작성 원칙과 [분량]이 항상 먼저다.\n${mine.map(x => `- ${x.t}${x.n > 1 ? ` (${x.n}번 요청)` : ''}`).join('\n')}`;
 }
 
 /* ── 프롬프트 */
@@ -202,7 +197,7 @@ function buildPrompt(p){
   let user = `[항목] ${window.AREAS[p.area].full}\n\n[교사 입력]\n${body || '(입력 없음)'}`;
   if(p.common) user += `\n\n[이미 들어갈 학교 공통 활동 문장 — 내용을 반복하지 말 것]\n${p.common}`;
   if(p.refs) user += refBlock(p.refs, '자료는 활동이 무엇이었는지 이해하는 데 쓰고, 이 학생이 무엇을 했고 어땠는지는 [교사 입력]에 있는 것만 쓴다. 자료가 이 학생의 결과물(보고서, 활동지 등)이면 그 안에 드러난 내용을 사실로 써도 된다.');
-  user += styleBlock({ area: p.area, subj: p.subj, about: body, current: p.current });
+  user += askBlock(p);
   if(p.extra) user += `\n\n[교사의 추가 요청]\n${p.extra}`;
   user += p.refs ? '\n\n위 입력과 자료만 근거로 작성해 주세요.' : '\n\n위 입력만 근거로 작성해 주세요.';
   return { system: mask(sys), user: mask(user) };
@@ -250,7 +245,7 @@ function variantPrompt(p){
   if(p.base && p.base.length) user += `\n\n[교사가 쓴 기준 문장]\n${p.base.join('\n')}`;
   if(p.have && p.have.length) user += `\n\n[이미 있는 표현 — 겹치지 말 것]\n${p.have.join('\n')}`;
   if(p.refs) user += refBlock(p.refs, '이 활동을 한 학생 누구에게 넣어도 사실인 내용만 쓴다. 특정 학생에게만 해당하는 결과는 쓰지 않는다.');
-  user += styleBlock({ area: p.area, subj: p.subj, about: [p.title, p.facts].concat(p.base || []).join(' ') });
+  user += askBlock(p);
   user += `\n\n위 활동을 서로 다른 표현 ${p.count}개로 써 주세요.`;
   return { system: mask(sys), user: mask(user) };
 }
@@ -285,7 +280,7 @@ function planPrompt(p){
   const memo = String(p.memo || '').trim();
   let user = `[항목] ${window.AREAS[p.area].full}${p.subj ? ' · ' + p.subj : ''}\n\n[교사가 적은 활동 이야기와 요청]\n${memo || '(따로 적지 않음 — 아래 자료를 보고 써 주세요)'}`;
   if(p.refs) user += refBlock(p.refs, '자료 전체가 활동 하나에 대한 것이다. 주제·과정·산출물을 정확히 쓰는 데 쓰고, 나누지 말고 하나로 종합한다. 이 활동을 한 학생 누구에게 넣어도 사실인 내용만 쓴다.');
-  user += styleBlock({ area: p.area, subj: p.subj, about: memo });
+  user += askBlock(p);
   user += `\n\n위 내용을 나누지 말고 활동 하나로 종합해서, 표현 ${p.count}개를 써 주세요.`;
   return { system: mask(sys), user: mask(user) };
 }
@@ -529,5 +524,5 @@ async function test(p, key){
   return run({ system:'짧게 답하세요.', user:'"연결 확인"이라고만 답하세요.' });
 }
 
-window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, probeGemini, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, askAgain, variantPrompt, planPrompt, splitPlan, splitLines, splitResult, run, mask, test, promptAsText, sim, myStyle };
+window.SGB_AI = { APPS, PROVIDERS, provider, modelOf, listModels, probeGemini, app, initArtifact, claudeHere, inClaudeSite, mode, modeLabel, buildPrompt, refinePrompt, askAgain, variantPrompt, planPrompt, splitPlan, splitLines, splitResult, run, mask, test, promptAsText, sim, learnAsk, myAsks, forgetAsk };
 })();

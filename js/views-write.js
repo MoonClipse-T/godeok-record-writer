@@ -198,8 +198,21 @@ V.write = function(root, params){
   const lintBox = h('div.lint');
   const notesBox = h('div');
   const modeTag = h('span.tag.gray', AI.modeLabel());
-  const nMine = AI.myStyle({ area, subj: subject, current: dr.text }).length;
-  const styleTag = nMine ? h('span.tag.sky', { title:'이 기기에서 선생님이 직접 쓰거나 고친 예전 문장 중 가까운 것을 AI가 알아서 찾아 문체를 따라 써요. 내용은 가져오지 않아요. 무엇을 보내는지는 아래 [AI에게 보내는 내용]에서 볼 수 있어요.' }, `내 문체 반영 · ${nMine}`) : null;
+  // 그동안 AI에게 고쳐 달라고 했던 요청: 다음 초안부터 알아서 반영 (누르면 목록을 보고 지울 수 있어요)
+  const nAsk = AI.myAsks({ area }).length;
+  const styleTag = nAsk ? h('button.tag.sky', { type:'button', style:{ border:0, cursor:'pointer' }, title:'선생님이 그동안 AI에게 고쳐 달라고 했던 요청을 기억해 두고, 처음부터 반영해 써요. 눌러서 확인하고 지울 수 있어요.', onclick: () => showAsks() }, `내 요청 반영 · ${nAsk}`) : null;
+  function showAsks(){
+    const box = h('div');
+    const draw = () => {
+      const list = AI.myAsks({ area });
+      clear(box).append(h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, 'AI에게 고쳐 달라고 적었던 말을 이 기기에 모아 두고, 다음 초안부터 처음부터 반영해요. 자주 한 요청부터 최대 8개를 보내요. 더는 반영하지 않을 요청은 지워 주세요.'),
+        ...(list.length ? list.map(x => h('div.row', { style:{ gap:'8px', padding:'6px 0', borderTop:'1px solid var(--hair)', flexWrap:'nowrap' } },
+          h('span', { style:{ flex:1, fontSize:'14px' } }, x.t), x.n > 1 ? h('span.tag.gray', x.n + '번') : null,
+          h('button.btn.ghost.sm', { title:'이 요청 잊기', onclick: () => { AI.forgetAsk(x.t); draw(); } }, '✕'))) : [h('p.muted', '기억해 둔 요청이 없어요.')]));
+    };
+    draw();
+    modal('내 요청 반영', box, [{ label:'닫기', primary: true, run: () => { V.rerender(true); } }]);
+  }
   const genBtn = h('button.btn.primary', { style:{ flex:'1' } }, dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
   const refineIn = h('input', { type:'text', placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
   const lintCount = h('span.tag.gray');
@@ -335,7 +348,7 @@ V.write = function(root, params){
   }
   function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
   function makePrompt(extra){
-    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials), current: dr.text });
+    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials) });
   }
   async function generate(){
     const lines = collect();
@@ -347,6 +360,7 @@ V.write = function(root, params){
     ask = String(ask || '').trim();
     if(!ask) return toast('어떻게 고칠지 적어 주세요');
     if(!ta.value.trim()) return toast('먼저 문장을 만들어 주세요');
+    AI.learnAsk(ask, area, subject);   // 다음 초안부터는 처음부터 반영
     const base = lastPrompt || makePrompt();
     await runAI(AI.refinePrompt(base, ta.value, ask), () => { refineIn.value = ''; });
   }
@@ -359,7 +373,7 @@ V.write = function(root, params){
       const out = await AI.run(prompt, { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } });
       const r = AI.splitResult(out);
       if(!r.text) throw new Error('빈 답이 왔어요. 다시 시도해 주세요.');
-      ta.value = r.text; dr.text = r.text; dr.aiText = r.text; dr.notes = r.notes; dr.checks = {};   // aiText: AI가 쓴 그대로인지(고쳤는지) 가리는 데 써요
+      ta.value = r.text; dr.text = r.text; dr.notes = r.notes; dr.checks = {};
       Array.from(verify.querySelectorAll('input')).forEach(i => i.checked = false);
       save(); refresh(); renderNotes(); after && after();
       toast(ta.isConnected ? '초안이 준비됐어요. 꼭 읽고 고쳐 주세요' : `${student ? label(student) + ' ' : ''}${A.name} 초안이 준비됐어요. 저장해 뒀어요`);

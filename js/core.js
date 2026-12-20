@@ -17,6 +17,7 @@ const DEFAULT = () => ({
   activities:[],          // {id, area, date, name, periods[], grades[], sentences[{id,text}], memo}
   overrides:{},           // { num: { actId: 'in'|'out' } }
   drafts:{},              // { area: { key: {fields, subject, subj, text, checks, at} } }
+  asks:[],                // 교사가 AI에게 고쳐 달라고 했던 요청 {t, area, subj, at} — 다음 초안부터 처음부터 반영
   bank:{ sets:[] }        // 문장 은행: 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 골라 넣기
 });
 
