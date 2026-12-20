@@ -74,7 +74,7 @@ V.class = function(root){
     h('p.sub', '학생당 예시문 수: 한 학기 활동 전체에서 몇 개를 골라 넣을지예요. 비워 두면 [문장 배정]에서 정한 기본값을 따라요. 0으로 두면 공통 예시문을 넣지 않아요(예: 장기 결석 학생).'),
     h('div.callout', h('span.ic', '①'), h('div',
       h('p', h('b', `기본: 자율·자치 ${perOf('jayul')}개 · 진로 ${perOf('career')}개`), ' — 각 영역의 [② 문장 배정]에서 바꿀 수 있어요.'),
-      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 500자예요. 예시문 1개가 보통 90~110자라서, 개인 문장까지 생각하면 2~3개가 알맞아요.')))
+      h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 1,500 Byte(한글 500자)예요. 예시문 1개가 보통 270~330 Byte라서, 개인 문장까지 생각하면 2~3개가 알맞아요.')))
   );
   if(!d.students.length){
     listCard.appendChild(h('div.empty', h('b', '아직 명렬표가 없어요'), '위에서 명렬표 파일을 올려 주세요.'));
@@ -253,7 +253,7 @@ V.activities = function(root, params){
     const body = h('div', { style:{ display: open ? 'block' : 'none', marginTop:'8px' } },
       a.sentences.map((s, i) => h('div.sentence', h('span.n', i + 1),
         h('textarea', { rows: 2, value: s.text, onchange: e => { s.text = e.target.value.trim(); if(!s.text) a.sentences = a.sentences.filter(x => x !== s); S.save(); } }),
-        h('span', { style:{ fontSize:'11.5px', color: neisBytes(s.text) > 330 ? 'var(--warn)' : 'var(--stone)', whiteSpace:'nowrap', marginTop:'2px' } }, `${s.text.length}자`),
+        h('span', { style:{ fontSize:'11.5px', color: neisBytes(s.text) > 330 ? 'var(--warn)' : 'var(--stone)', whiteSpace:'nowrap', marginTop:'2px' } }, `${neisBytes(s.text)} B`),
         h('button.btn.ghost.sm', { title:'이 예시문 삭제', onclick: () => { a.sentences = a.sentences.filter(x => x !== s); S.save(); V.rerender(); } }, '✕'))),
       (() => { const ta = h('textarea', { rows: 3, placeholder:'예시문을 붙여넣으세요. 줄마다 1개씩 추가돼요.', style:{ marginTop:'8px' } });
         return [ta, h('div.row', { style:{ marginTop:'6px' } }, h('button.btn.sm.dark', { onclick: () => {
@@ -332,7 +332,7 @@ V.assign = function(root, params){
   // 요약
   root.appendChild(h('div.grid.g5', { style:{ marginBottom:'16px' } },
     stat(R.acts.length, '예시문 있는 활동'), stat(`${E.defaultPickN(group)}개`, '학생당 예시문'), stat(outs, '출결로 뺀 칸'),
-    stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '500자 초과 학생', over ? 'var(--err)' : null)));
+    stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '1,500 Byte 초과 학생', over ? 'var(--err)' : null)));
 
   // 출결 달 확인
   const missing = R.months.filter(m => !m.have);
@@ -364,7 +364,7 @@ V.assign = function(root, params){
       const tip = [a.name, c.why ? '출결: ' + c.why : '', c.manual ? (c.chosen ? '꼭 넣기로 정함' : '빼기로 정함') + ' (다시 누르면 자동으로)' : '', c.chosen ? `예시문 ${no}번` : c.state === 'in' ? '참석했지만 이번엔 고르지 않음 — 누르면 꼭 넣어요' : ''].filter(Boolean).join('\n');
       return h('td.c', { title: tip, onclick: () => toggle(r.student, a, c) }, h('span.cellmark.' + cls, String(mark)));
     }),
-    h('td', { style:{ whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums', color: r.bytes > limit ? 'var(--err)' : 'var(--steel)', fontSize:'12.5px' } }, `${Math.ceil(r.bytes / 3)}자`)
+    h('td', { style:{ whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums', color: r.bytes > limit ? 'var(--err)' : 'var(--steel)', fontSize:'12.5px' } }, `${r.bytes.toLocaleString()} B`)
   )));
   root.appendChild(h('div.card', { style:{ padding:'18px' } }, h('h2', { style:{ fontSize:'17px' } }, '출결 대조표'), legend,
     h('div.tbl-wrap', h('table.tbl.mini-grid', thead, tbody))));
@@ -393,10 +393,10 @@ V.assign = function(root, params){
       h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
       h('td.txt', !Object.values(r.cells).some(c => c.state === 'in') && R.acts.length >= 3 ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', '모든 활동 불참 — 사유 입력 필요 (예: 장기결석으로 활동 내용이 없음.)'))
         : r.parts.length < r.want && Object.values(r.cells).some(c => c.state === 'in') ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', `참석한 활동이 적어 예시문 ${r.parts.length}개만 넣었어요 (정한 수 ${r.want}개)`)) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, r.common] : h('span.muted', '(넣을 문장 없음)')),
-      h('td', { style:{ whiteSpace:'nowrap', fontSize:'12.5px', color: r.bytes > L * 3 ? 'var(--err)' : 'var(--steel)' } }, `${Math.ceil(r.bytes / 3)}/${L}자`, h('br'), `${r.bytes}B`),
+      h('td', { style:{ whiteSpace:'nowrap', fontSize:'12.5px', color: r.bytes > L * 3 ? 'var(--err)' : 'var(--steel)' } }, `${r.bytes.toLocaleString()} / ${(L * 3).toLocaleString()} B`, h('br'), `약 ${Math.ceil(r.bytes / 3)}자`),
       h('td', h('button.btn.sm', { onclick: () => copyText(r.text) }, '복사'))))))));
   root.appendChild(h('div.callout', { style:{ marginTop:'16px' } }, h('span.ic', '※'), h('div',
-    h('p', '분량은 NEIS 방식(한글 3Byte · 영문·숫자·공백 1Byte)으로 계산해 "자"로 바꿔 보여 줘요. 500자는 1,500Byte예요.'),
+    h('p', '분량은 NEIS와 같은 방식(한글 3Byte · 영문·숫자·공백 1Byte)으로 계산해 Byte로 보여 줘요. 1,500 Byte가 한글 500자예요.'),
     h('p', '예시문은 학교가 제공한 공통 문장이에요. 학생 개인의 참여 모습을 덧붙이면 "개별적 특성"이 더 잘 드러나요.'))));
 
   function toggle(s, a, c){
@@ -421,8 +421,8 @@ function short(n){ n = n.replace(/교육|예방|및|\s/g, ''); return n.length >
 function stat(v, label, color){ return h('div.card', { style:{ padding:'16px' } }, h('div.stat', h('b', { style: color ? { color } : null }, v), h('span', label))); }
 function exportCsv(R, group, term){
   const q = s => '"' + String(s).replace(/"/g, '""') + '"';
-  const lines = [['번호', '이름', '특기사항', '글자수(한글 환산)', 'Byte'].map(q).join(',')];
-  for(const r of R.rows) lines.push([r.student.num, r.student.name, r.text, Math.ceil(r.bytes / 3), r.bytes].map(q).join(','));
+  const lines = [['번호', '이름', '특기사항', 'Byte', '글자수(한글 환산)'].map(q).join(',')];
+  for(const r of R.rows) lines.push([r.student.num, r.student.name, r.text, r.bytes, Math.ceil(r.bytes / 3)].map(q).join(','));
   download(`${S.d.settings.grade}-${S.d.settings.cls}_${term}학기_${group === 'career' ? '진로' : '자율자치'}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
 })();

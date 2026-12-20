@@ -156,7 +156,7 @@ function dupMap(st, grp){
   for(const list of by.values()) if(list.length > 1) for(const s of list) res.set(s.id, list.filter(x => x !== s));
   return res;
 }
-const numTxt = SGB.numTxt;
+const numTxt = SGB.numTxt, B = SGB.byteTxt;
 const who = s => `${s.cls ? s.cls + '반 ' : ''}${numTxt(s.num) ? numTxt(s.num) + '번' : ''}`.trim();
 const whoName = s => numTxt(s.num) ? who(s) : `${who(s)} ${s.name}`.trim();   // 번호 없는 학생은 이름으로 가려요
 
@@ -465,7 +465,7 @@ V.bank = function(root, params){
       cnt.textContent = `표현 ${filled(it).length}`;
       rows.forEach(({ v, flag, n }) => {
         const t = String(v.text || '').trim();
-        n.textContent = t ? `${t.length}자` : '';
+        n.textContent = t ? B(neisBytes(t)) : '';
         clear(flag);
         if(!t) return;
         let best = 0, who = -1;
@@ -564,7 +564,7 @@ V.bank = function(root, params){
           const near = Math.max(0, ...have.map(x => sim(t, x)), ...made.filter((_, q) => q !== k).map(x => sim(t, x)));
           const ls = E.lint(t, st.area).filter(x => x.level === 'stop');
           out.appendChild(h('label.ai-var', h('input', { type:'checkbox', checked: !ls.length && near < SIM_WARN, 'data-k': k }),
-            h('span', t), h('span.ai-var-meta', `${t.length}자`, near >= SIM_WARN ? h('span.tag.check', '비슷한 표현 있음') : null, ls.length ? h('span.tag.stop', { title: ls.map(x => x.why).join('\n') }, '입력 불가') : null)));
+            h('span', t), h('span.ai-var-meta', B(neisBytes(t)), near >= SIM_WARN ? h('span.tag.check', '비슷한 표현 있음') : null, ls.length ? h('span.tag.stop', { title: ls.map(x => x.why).join('\n') }, '입력 불가') : null)));
         });
         put.style.display = '';
     };
@@ -720,7 +720,7 @@ V.bank = function(root, params){
         len, stat);
       const upd = dm => {
         const t = compose(st, s), b = neisBytes(t), over = b > LIM * 3;
-        len.textContent = t ? `${Math.ceil(b / 3)}자` : '';
+        len.textContent = t ? b.toLocaleString() : '';
         len.classList.toggle('over', over);
         clear(stat);
         const same = dm.get(s.id);
@@ -734,7 +734,7 @@ V.bank = function(root, params){
     root.appendChild(h('div.tbl-wrap.bank-wrap', h('table.tbl.bank-grid',
       h('thead', h('tr', hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'),
         items.map(it => h('th.c.th-pick', { title: `${it.title || '활동'} — 누르면 이 활동을 넣을 학생을 한꺼번에 골라요`, tabindex: 0, role:'button', onclick: () => colPick(it), onkeydown: e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); colPick(it); } } }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'), h('span.th-n', nIn(it)))),
-        h('th', '개인 문장'), h('th', '분량'), h('th', ''))),
+        h('th', '개인 문장'), h('th', { title:`NEIS 한도 ${B(LIM * 3)}` }, 'Byte'), h('th', ''))),
       tbody)));
     root.appendChild(h('div.row', { style:{ marginTop:'16px' } }, h('span.spacer'), h('button.btn.primary', { onclick: () => nav({ t:'result' }) }, '다음: ③ 완성 문장 →')));
   }
@@ -790,7 +790,7 @@ V.bank = function(root, params){
       ps.forEach((x, i) => { if(i) prev.appendChild(document.createTextNode(' ')); prev.appendChild(x.own ? h('mark.own', x.t) : h('span', x.t)); });
       if(!ps.length) prev.appendChild(h('span.muted', '표현을 고르거나 개인 문장을 적으면 여기 모여요.'));
       const t = compose(st, s), b = neisBytes(t);
-      clear(meter).append(h('span', `${Math.ceil(b / 3)}자 / ${LIM}자`), h('span', { style:{ color: b > LIM * 3 ? 'var(--err)' : null } }, `${b.toLocaleString()} / ${(LIM * 3).toLocaleString()} Byte`));
+      clear(meter).append(h('span', { style:{ color: b > LIM * 3 ? 'var(--err)' : 'var(--ink)', fontWeight: 700 } }, `${b.toLocaleString()} / ${(LIM * 3).toLocaleString()} Byte`), h('span', `한글 약 ${Math.ceil(b / 3)}자`));
       clear(lint);
       SGB.add(lint, [E.lint(t, st.area, { limitChars: LIM }).filter(x => x.level === 'stop').map(x => h('div.lint-item', h('span.tag.stop', '입력 불가'), h('div', h('q', x.hit), h('small', x.why))))]);
       after && after();
@@ -861,7 +861,7 @@ V.bank = function(root, params){
     const stat = (v, l, c) => h('div.card.stat-card', h('div.stat', h('b', { style: c ? { color: c } : null }, v), h('span', l)));
     root.appendChild(h('div.grid.g4', { style:{ marginBottom:'18px' } },
       stat(grp.students.length, '학생'), stat(done, '문장이 생긴 학생'),
-      stat(dm.size, '같은 문장인 학생', dm.size ? 'var(--err)' : null), stat(over, `${LIM}자 넘은 학생`, over ? 'var(--err)' : null)));
+      stat(dm.size, '같은 문장인 학생', dm.size ? 'var(--err)' : null), stat(over, `${B(LIM * 3)} 넘은 학생`, over ? 'var(--err)' : null)));
     if(dm.size) root.appendChild(h('div.callout.warn', h('div', h('p', h('b', '완성 문장이 똑같은 학생이 있어요. '), '같은 내용을 여러 학생에게 그대로 넣으면 개별적 특성이 드러나지 않아요. [② 학생별 고르기]에서 표현을 바꾸거나 개인 문장을 넣어 주세요.'))));
     root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('div', h('p',
       h('b', '여기 문장은 ④ 한 명씩 쓰기와 [내가 쓴 글]에 자동으로 들어가요. '),
@@ -884,7 +884,7 @@ V.bank = function(root, params){
           h('td.txt', ps.length ? ps.map((x, i) => [i ? ' ' : null, x.own ? h('mark.own', x.t) : h('span', x.t)]) : h('span.muted', '(아직 고른 표현이 없어요)'),
             r.full !== r.t && r.t ? h('div.res-flags', h('span.tag.gray', { title: r.full }, '다른 묶음 문장과 이어져 ④에 들어가요')) : null,
             same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(whoName).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
-          h('td.len' + (r.b > LIM * 3 ? '.over' : ''), r.t ? `${Math.ceil(r.b / 3)}/${LIM}자` : ''),
+          h('td.len' + (r.b > LIM * 3 ? '.over' : ''), r.t ? `${r.b.toLocaleString()} / ${(LIM * 3).toLocaleString()}` : ''),
           h('td.state', r.state === 'in' ? h('span.tag.ok', '들어감') : r.state === 'edited' ? h('span.tag.check', { title:'④에서 선생님이 고친 글이 있어서 그대로 뒀어요' }, '④에서 고침') : r.state === 'off' ? h('span.tag.gray', { title:'④나 [내가 쓴 글]에서 지워서 넣지 않아요' }, '지움') : ''),
           h('td.acts', r.t ? h('button.btn.sm', { onclick: () => copyText(r.t) }, '복사') : null,
             h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + st.area, { t:'write', s: sidOf(r.s), subj: st.subj || undefined }) }, '④ 열기')));
@@ -913,8 +913,8 @@ V.bank = function(root, params){
   }
   function exportCsv(rows){
     const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-    const lines = [['반', '번호', '이름', '문장', '글자수(한글 환산)', 'Byte'].map(q).join(',')];
-    for(const r of rows) lines.push([r.s.cls, numTxt(r.s.num), r.s.name, r.t, Math.ceil(r.b / 3), r.b].map(q).join(','));
+    const lines = [['반', '번호', '이름', '문장', 'Byte', '글자수(한글 환산)'].map(q).join(',')];
+    for(const r of rows) lines.push([r.s.cls, numTxt(r.s.num), r.s.name, r.t, r.b, Math.ceil(r.b / 3)].map(q).join(','));
     download(`문장은행_${setLabel(st).replace(/[\\/:*?"<>|\s]+/g, '_')}_${grp.name.replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
 };

@@ -166,8 +166,8 @@ V.mine = function(root, params){
     function meter(){
       const t = full(it), b = neisBytes(t), L = it.lim * 3, pct = L ? Math.min(100, b / L * 100) : 0;
       meterBar.style.width = pct + '%'; meterBar.className = b > L ? 'over' : pct > 90 ? 'near' : '';
-      clear(meterTxt).append(h('span', `${it.common ? '전체 ' : ''}${t.replace(/\s/g, '').length}자 (공백 제외) · 문장 ${countSentences(t)}개`),
-        h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
+      clear(meterTxt).append(h('span', { style:{ color: b > L ? 'var(--err)' : 'var(--ink)', fontWeight: 700 } }, `${it.common ? '전체 ' : ''}${b.toLocaleString()} / ${L.toLocaleString()} Byte`),
+        h('span', `${t.length}자 (공백 포함) · 문장 ${countSentences(t)}개`));
       const ls = E.lint(t, it.area, { limitChars: it.lim });
       SGB.add(clear(lintSum), [ls.length
         ? ls.map(x => h('div.lint-item', h('span.tag.' + x.level, x.level === 'stop' ? '입력 불가' : '확인'), h('div', h('q', x.hit), h('small', x.why))))

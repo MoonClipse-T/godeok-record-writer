@@ -424,25 +424,27 @@ function tidySentences(t){
 }
 function joinSentences(list){ return tidySentences(list.map(endDot).filter(Boolean).join(' ')); }
 
-/* 분량 고르기: 자주 쓰는 길이 버튼 + 글자 수 직접 입력 칸 (모든 화면 공통)
+/* NEIS처럼 Byte로 보여 주기 */
+const byteTxt = b => `${Math.round(+b || 0).toLocaleString()} Byte`;
+/* 분량 고르기: 자주 쓰는 길이 버튼 + 직접 입력 칸 (모든 화면 공통). 화면에는 Byte로 보여 주고, 값은 한글 글자 수(Byte ÷ 3)로 주고받아요
    o: { presets:[[값, '이름'], …], value, min, max, step, onChange(v) } → 요소 (el.set(v)로 바깥에서 값 바꾸기) */
 function lenPick(o){
   const min = o.min || 10, max = o.max || 1500;
   const fit = v => Math.max(min, Math.min(max, Math.round(+v)));
   o.presets = o.presets || [];
   let cur = fit(o.value || (o.presets[0] || [min])[0]);
-  const seg = h('div.seg', o.presets.map(([v, l]) => h('button', { type:'button', 'data-v': v, title:`약 ${v}자`, onclick: e => { e.preventDefault(); set(v, true); } }, l || `약 ${v}자`)));
-  const inp = h('input.len-in', { type:'number', min, max, step: o.step || 10, inputmode:'numeric', placeholder:'직접', 'aria-label':'원하는 글자 수 직접 입력' });
+  const seg = h('div.seg', o.presets.map(([v, l]) => h('button', { type:'button', 'data-v': v, title:`약 ${byteTxt(v * 3)} (한글 약 ${v}자)`, onclick: e => { e.preventDefault(); set(v, true); } }, l || `약 ${(v * 3).toLocaleString()}`)));
+  const inp = h('input.len-in', { type:'number', min: min * 3, max: max * 3, step: (o.step || 10) * 3, inputmode:'numeric', placeholder:'직접', 'aria-label':'원하는 분량(Byte) 직접 입력' });
   function paint(){
     const hit = o.presets.some(([v]) => +v === cur);
     Array.from(seg.children).forEach(b => b.classList.toggle('on', +b.dataset.v === cur));
-    if(document.activeElement !== inp) inp.value = hit ? '' : cur;
+    if(document.activeElement !== inp) inp.value = hit ? '' : cur * 3;
   }
   function set(v, fire){ cur = fit(v); paint(); if(fire && o.onChange) o.onChange(cur); }
-  inp.addEventListener('input', () => { const v = Math.round(+inp.value); if(!v || v < min) return; cur = Math.min(max, v); Array.from(seg.children).forEach(b => b.classList.toggle('on', +b.dataset.v === cur)); o.onChange && o.onChange(cur); });
-  inp.addEventListener('change', () => { if(inp.value) set(inp.value, true); });
+  inp.addEventListener('input', () => { const v = Math.round(+inp.value / 3); if(!v || v < min) return; cur = Math.min(max, v); Array.from(seg.children).forEach(b => b.classList.toggle('on', +b.dataset.v === cur)); o.onChange && o.onChange(cur); });
+  inp.addEventListener('change', () => { if(inp.value) set(+inp.value / 3, true); });
   inp.addEventListener('blur', paint);
-  const el = h('div.len-pick', o.presets.length ? [seg, h('span.len-or', '또는')] : null, inp, h('span.len-unit', o.unit || '자'));
+  const el = h('div.len-pick', o.presets.length ? [seg, h('span.len-or', '또는')] : null, inp, h('span.len-unit', 'Byte'));
   el.set = v => set(v, false);
   el.get = () => cur;
   paint();
@@ -527,5 +529,5 @@ function peopleBox(o){
 }
 
 window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
-  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, materialsBox, materialsText, rng, uid, endsNominal, lenPick, parsePeople, peopleBox, numTxt, autoNum, endDot, tidySentences, joinSentences };
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, materialsBox, materialsText, rng, uid, endsNominal, lenPick, byteTxt, parsePeople, peopleBox, numTxt, autoNum, endDot, tidySentences, joinSentences };
 })();

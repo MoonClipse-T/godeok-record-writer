@@ -21,6 +21,7 @@ V.write = function(root, params){
   if(bankArea && V.bankSync) V.bankSync();          // ②에서 고른 문장을 ④·내가 쓴 글로
   const students = peopleFor(area, subject, bankArea);
   const multiCls = students.some(s => !s.home);
+  const B = SGB.byteTxt;       // 분량은 NEIS처럼 Byte로
   const numTxt = SGB.numTxt;   // 번호 없이 넣은 학생은 번호를 보여 주지 않아요
   const label = s => `${multiCls && s.cls !== '' ? s.cls + '반 ' : ''}${numTxt(s.num) ? numTxt(s.num) + '번 ' : ''}${s.name}`;
   const student = params.s === '' ? null : (params.s === undefined ? students[0] : students.find(s => s.sid === String(params.s))) || null;
@@ -184,13 +185,13 @@ V.write = function(root, params){
   let lenEl;
   if(tgts){
     lenEl = SGB.lenPick({ presets: tgts.map(t => [t]), value: +dr.target, min: 30, max: LIM, onChange: v => { dr.target = v; save(); } });
-    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('span.ask', `NEIS 한도 ${LIM}자 · 30~${LIM}자 사이로 직접 적어도 돼요`)), lenEl));
+    left.appendChild(h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('span.ask', `NEIS 한도 ${B(LIM * 3)} (한글 ${LIM}자) · 한글 1자 = 3Byte · 직접 적어도 돼요`)), lenEl));
   }else{
     const sugg = Math.max(0, Math.min(ownLimitChars - 10, 200));
     dr.target = Math.min(+dr.target || sugg, ownLimitChars) || sugg;
     lenEl = SGB.lenPick({ presets: [100, 150, 200].filter(v => v <= ownLimitChars).map(v => [v]), value: +dr.target, min: 30, max: Math.max(30, ownLimitChars), onChange: v => { dr.target = v; save(); } });
     left.appendChild(h('div.f', { style:{ marginBottom:'18px' } },
-      h('div.lab', h('span.ask', common ? `공통 예시문이 약 ${Math.ceil(commonBytes / 3)}자라서 개별 문장은 ${ownLimitChars}자까지 쓸 수 있어요` : `학년 단위 ${LIM}자 · 직접 적어도 돼요`)), lenEl));
+      h('div.lab', h('span.ask', common ? `공통 예시문이 ${B(commonBytes)}라서 개별 문장은 ${B(ownLimitChars * 3)}까지 쓸 수 있어요` : `학년 단위 ${B(LIM * 3)} (한글 ${LIM}자) · 직접 적어도 돼요`)), lenEl));
   }
 
   /* 오른쪽: 결과 */
@@ -222,12 +223,12 @@ V.write = function(root, params){
   refineIn.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); doRefine(refineIn.value); } });   // Enter 보내기 · Shift+Enter 줄 바꿈
   const lintCount = h('span.tag.gray');
   // 지금 문장을 원하는 글자 수로 맞추기
-  const fitIn = h('input.len-in', { type:'number', min: 30, max: ownLimitChars, step: 10, inputmode:'numeric', placeholder: String(+dr.target || ''), 'aria-label':'맞출 글자 수' });
-  const fitRow = h('div.ask-len', h('span', '지금 문장을'), fitIn, h('span', '자로'),
+  const fitIn = h('input.len-in', { type:'number', min: 90, max: ownLimitChars * 3, step: 30, inputmode:'numeric', placeholder: String((+dr.target || 0) * 3 || ''), 'aria-label':'맞출 분량(Byte)' });
+  const fitRow = h('div.ask-len', h('span', '지금 문장을'), fitIn, h('span', 'Byte로'),
     h('button.btn.sm', { onclick: () => {
-      const n = Math.round(+fitIn.value || +dr.target);
-      if(!n || n < 30) return toast('30자 이상으로 적어 주세요');
-      if(n > ownLimitChars) return toast(`이 칸은 ${ownLimitChars}자까지예요`);
+      const n = Math.round(+fitIn.value / 3 || +dr.target);   // 화면은 Byte, AI에게는 한글 글자 수로
+      if(!n || n < 30) return toast('90 Byte 이상으로 적어 주세요');
+      if(n > ownLimitChars) return toast(`이 칸은 ${B(ownLimitChars * 3)}까지예요`);
       dr.target = n; save(); lenEl && lenEl.set(n); lastPrompt = null;
       doRefine(`전체 분량을 한글 약 ${n}자(공백 포함)로 맞춰 주세요. 내용은 유지하고, 늘릴 때는 입력에 있는 사실만 더 자세히 써 주세요.`);
     } }, '맞추기'));
@@ -255,7 +256,7 @@ V.write = function(root, params){
   const right = h('div.out-pane', paper);
   if(common){
     right.appendChild(h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
-      h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', `약 ${Math.ceil(commonBytes / 3)}자`)),
+      h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', B(commonBytes))),
       h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, common),
       h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 확인 →')));
   }else if((area === 'jayul' || area === 'career') && student){
@@ -272,7 +273,7 @@ V.write = function(root, params){
     got.forEach(g => { if(!texts.includes(g.text)) texts.push(g.text); });
     const full = SGB.joinSentences(texts);
     const fix = h('button.btn.ghost.sm', { onclick: () => SGB.go('write-' + area, { t:'students', set: got[0].set.id, g: got[0].group.id, subj: subject || undefined }) }, '② 학생별 고르기에서 고치기');
-    const head = h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), got.map(g => h('span.tag.gray', V.bankSetLabel(g.set))), h('span.spacer'), h('span.tag.sky', `약 ${Math.ceil(neisBytes(full) / 3)}자`));
+    const head = h('div.row', h('b', '② 학생별 고르기에서 만든 문장'), got.map(g => h('span.tag.gray', V.bankSetLabel(g.set))), h('span.spacer'), h('span.tag.sky', B(neisBytes(full))));
     if(String(dr.text || '') === full) return h('div.card.bank-card', h('div.bank-got', head,
       h('p.bank-in', '이 문장이 위 완성 문장 칸에 들어가 있어요. ②에서 표현을 바꾸면 여기도 함께 바뀌어요. 완성 문장 칸에서 직접 고치면 그때부터는 고친 글을 그대로 둬요.'),
       h('div.row', fix)));
@@ -309,8 +310,8 @@ V.write = function(root, params){
     meterBar.style.width = pct + '%';
     meterBar.className = b > L ? 'over' : pct > 90 ? 'near' : '';
     clear(meterTxt).append(
-      h('span', common ? `개별 ${Math.ceil(b / 3)}자 + 공통 ${Math.ceil(commonBytes / 3)}자` : `${t.replace(/\s/g, '').length}자 (공백 제외) · ${t.length}자 (공백 포함)`),
-      h('span', { style:{ color: b > L ? 'var(--err)' : null, fontWeight: b > L ? 700 : null } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`));
+      h('span', { style:{ color: b > L ? 'var(--err)' : 'var(--ink)', fontWeight: 700 } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`),
+      h('span', common ? `개별 ${B(b)} + 공통 ${B(commonBytes)}` : `${t.length}자 (공백 포함)`));
     const items = E.lint(t, area, { limitChars: ownLimitChars });
     const nStop = items.filter(x => x.level === 'stop').length;
     lintCount.className = 'tag ' + (!t.trim() ? 'gray' : nStop ? 'stop' : items.length ? 'check' : 'ok');

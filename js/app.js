@@ -156,7 +156,7 @@ function home(root){
   root.appendChild(h('section.section', h('div.wrap',
     h('div.sec-head', h('p.kicker', '다섯 영역'), h('h2', '어떤 영역을 쓰시나요?'), h('p', '영역마다 기재요령이 정한 글자 수와 꼭 들어갈 내용이 달라요. 고르면 그 영역에 맞는 칸이 열려요.')),
     h('div.areas', Object.values(window.AREAS).map(a => h('a.area', { href:'#write-' + a.key },
-      h('div.k', icon(a.key, a.tint + ' lg'), h('span.tag', window.LIMITS[a.key].chars + '자')),
+      h('div.k', icon(a.key, a.tint + ' lg'), h('span.tag', { title:`한글 ${window.LIMITS[a.key].chars}자` }, (window.LIMITS[a.key].chars * 3).toLocaleString() + ' Byte')),
       h('h3', a.name), h('p', a.who), h('span.go', '쓰러 가기')))))));
 
   // 3. 배정 흐름

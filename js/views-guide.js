@@ -69,8 +69,8 @@ V.guide = function(root, params){
   root.appendChild(h('section#g-limits', { style:{ marginTop:'40px' } },
     h('h2', { style:{ fontSize:'24px', margin:'0 0 6px' } }, '영역별 글자수와 입력하는 사람'),
     h('p', { style:{ color:'var(--slate)', margin:'0 0 16px' } }, 'NEIS는 Byte로 세요. 한글 1자 = 3Byte, 영문·숫자·공백 = 1Byte, 엔터 = 1Byte. 그래서 "500자"는 1,500Byte예요.'),
-    h('div.tbl-wrap', h('table.tbl', h('thead', h('tr', h('th', '영역'), h('th', '최대'), h('th', 'Byte'), h('th', '단위'), h('th', '입력'))),
-      h('tbody', Object.entries(L).map(([k, v]) => h('tr', h('td', h('span.tag.' + window.AREAS[k].tint, window.AREAS[k].name)), h('td', v.chars + '자'), h('td', (v.chars * 3).toLocaleString()), h('td', v.note), h('td', window.AREAS[k].who))))))));
+    h('div.tbl-wrap', h('table.tbl', h('thead', h('tr', h('th', '영역'), h('th', 'Byte'), h('th', '한글로'), h('th', '단위'), h('th', '입력'))),
+      h('tbody', Object.entries(L).map(([k, v]) => h('tr', h('td', h('span.tag.' + window.AREAS[k].tint, window.AREAS[k].name)), h('td', h('b', (v.chars * 3).toLocaleString())), h('td', v.chars + '자'), h('td', v.note), h('td', window.AREAS[k].who))))))));
 
   // 영역별
   for(const A of Object.values(window.AREAS)){
