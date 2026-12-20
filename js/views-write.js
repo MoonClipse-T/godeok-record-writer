@@ -214,7 +214,9 @@ V.write = function(root, params){
     modal('내 요청 반영', box, [{ label:'닫기', primary: true, run: () => { V.rerender(true); } }]);
   }
   const genBtn = h('button.btn.primary', { style:{ flex:'1' } }, dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
-  const refineIn = h('input', { type:'text', placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
+  const refineIn = h('textarea', { rows: 1, placeholder:'예: 협력하는 모습을 조금 더 살려 줘' });
+  if(!(window.CSS && CSS.supports('field-sizing', 'content'))) refineIn.addEventListener('input', () => { refineIn.style.height = 'auto'; refineIn.style.height = refineIn.scrollHeight + 2 + 'px'; });   // 길게 쓰면 줄이 내려오며 칸이 늘어나요 (최신 브라우저는 CSS만으로)
+  refineIn.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); doRefine(refineIn.value); } });   // Enter 보내기 · Shift+Enter 줄 바꿈
   const lintCount = h('span.tag.gray');
   // 지금 문장을 원하는 글자 수로 맞추기
   const fitIn = h('input.len-in', { type:'number', min: 30, max: ownLimitChars, step: 10, inputmode:'numeric', placeholder: String(+dr.target || ''), 'aria-label':'맞출 글자 수' });

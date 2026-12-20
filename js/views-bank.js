@@ -284,7 +284,8 @@ V.bank = function(root, params){
     // store: 기기에 저장되는 곳 { txt, asks } · base(): 새로고침 뒤 대화를 다시 이을 때 쓸 처음 프롬프트
     const job = JOBS.get(key) || {}; JOBS.set(key, job);
     const t = { show: null, sync: null };
-    const input = h('input', { type:'text', placeholder:'예) 손으로 만드는 기능은 빼고, 모형과 실제를 대응시켜 결론을 추론한 능력이 더 드러나게 써 줘' });
+    const input = h('textarea', { rows: 1, placeholder:'예) 손으로 만드는 기능은 빼고, 모형과 실제를 대응시켜 결론을 추론한 능력이 더 드러나게 써 줘' });
+    if(!(window.CSS && CSS.supports('field-sizing', 'content'))) input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 2 + 'px'; });   // 길게 쓰면 줄이 내려오며 칸이 늘어나요 (최신 브라우저는 CSS만으로)
     t.btn = h('button.btn', '이대로 고쳐 쓰기');
     const log = h('ol.ask-log');
     t.el = h('div.ask-talk', { style:{ display:'none' } },
@@ -324,7 +325,7 @@ V.bank = function(root, params){
       run('ask', AI.askAgain(job.conv || base(), store.txt, ask, !!store.from, job.conv ? null : store.asks), (store.asks || []).concat(ask));   // 아래에서 다시 올린 활동은 요청한 부분만 고쳐요
     };
     t.btn.onclick = send;
-    input.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); send(); } });
+    input.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); } });   // Enter 보내기 · Shift+Enter 줄 바꿈
     t.clear = () => { delete store.txt; delete store.asks; job.conv = null; };
     LIVE.set(key, t);
     return t;
