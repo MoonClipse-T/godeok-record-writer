@@ -640,6 +640,9 @@ textarea.var-ta:focus{background:var(--canvas);outline-color:transparent;border-
 .bank-grid td{padding:6px 10px;vertical-align:middle}
 .bank-grid td.nm{white-space:nowrap;font-weight:500}
 .bank-grid th.c{text-align:center;padding:0 6px;max-width:96px}
+.bank-grid th.th-pick{cursor:pointer}
+.bank-grid th.th-pick:hover{background:var(--hover)}
+.th-n{display:block;font-size:10.5px;font-weight:400;color:var(--blue-link);line-height:1.2}
 .th-no{display:inline-grid;place-items:center;width:18px;height:18px;background:var(--ink);color:#fff;font-size:10.5px;font-family:var(--mono);margin-right:5px;vertical-align:1px}
 .th-t{display:inline-block;max-width:64px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;font-weight:500;color:var(--slate)}
 .bank-grid td.c{text-align:center;position:relative;white-space:nowrap}

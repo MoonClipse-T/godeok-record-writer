@@ -668,6 +668,7 @@ V.bank = function(root, params){
       h('button.btn.ghost.sm', { onclick: async () => { if(!(await confirmBox('고른 표현 비우기', '이 묶음 학생들의 표현 선택(A~P)을 모두 비울까요? 개인 문장과 추가기록은 남아요.', '비우기'))) return; grp.students.forEach(s => Object.values(s.picks || {}).forEach(p => p.v = '')); S.save(); V.rerender(true); } }, '고른 것 비우기'),
       h('span.spacer'),
       h('span.bank-legend', h('i.lg-dup'), '같은 문장이 되는 학생', h('i.lg-over'), '글자 수 초과')));
+    root.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:'-6px 0 10px' } }, '표 위쪽의 활동 이름을 누르면 그 활동을 넣을 학생만 한꺼번에 고를 수 있어요 (몇 명만 넣기 · 전원 빼기).'));
     // 학생마다 다르게 보이게: 활동을 잇는 순서 섞기 · 활동 일부 빼기
     const anyMoved = grp.students.some(s => isMoved(st, s)), anySkip = grp.students.some(s => Object.values(s.picks || {}).some(p => p.v === SKIP));
     root.appendChild(h('div.bank-tools',
@@ -732,10 +733,48 @@ V.bank = function(root, params){
     }
     root.appendChild(h('div.tbl-wrap.bank-wrap', h('table.tbl.bank-grid',
       h('thead', h('tr', hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'),
-        items.map(it => h('th.c', { title: it.title || '' }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'))),
+        items.map(it => h('th.c.th-pick', { title: `${it.title || '활동'} — 누르면 이 활동을 넣을 학생을 한꺼번에 골라요`, tabindex: 0, role:'button', onclick: () => colPick(it), onkeydown: e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); colPick(it); } } }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'), h('span.th-n', nIn(it)))),
         h('th', '개인 문장'), h('th', '분량'), h('th', ''))),
       tbody)));
     root.appendChild(h('div.row', { style:{ marginTop:'16px' } }, h('span.spacer'), h('button.btn.primary', { onclick: () => nav({ t:'result' }) }, '다음: ③ 완성 문장 →')));
+  }
+  /* 활동 하나를 넣을 학생만 한꺼번에 고르기 (표의 활동 이름을 누르면 열려요)
+     예: 5번 활동은 다섯 명만 → [모두 빼기]를 누르고 그 다섯 명만 체크. 체크한 학생은 표현을 골고루 받고(이미 고른 표현은 그대로), 나머지는 ✕ */
+  function nIn(it){ const n = grp.students.filter(s => ((s.picks || {})[it.id] || {}).v !== SKIP).length; return n === grp.students.length ? '' : `${n}명`; }
+  function colPick(it){
+    const vs = filled(it);
+    const boxes = grp.students.map(s => ({ s, cb: h('input', { type:'checkbox', checked: ((s.picks || {})[it.id] || {}).v !== SKIP || undefined }) }));
+    const count = h('b');
+    const upd = () => { count.textContent = `${boxes.filter(b => b.cb.checked).length} / ${boxes.length}명에게 넣기`; };
+    boxes.forEach(b => b.cb.addEventListener('change', upd));
+    const all = on => { boxes.forEach(b => b.cb.checked = on); upd(); };
+    upd();
+    const no = st.items.indexOf(it) + 1, hasCls = grp.students.some(s => s.cls);
+    modal(`${no}. ${it.title || '활동'} — 넣을 학생 고르기`, h('div',
+      h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '이 활동을 넣을 학생만 체크해 주세요. 체크한 학생은 표현을 골고루 받고(이미 고른 표현은 그대로), 체크를 뺀 학생은 이 활동이 빠져요(✕).'),
+      h('div.row', { style:{ gap:'8px', marginBottom:'8px' } }, count, h('span.spacer'),
+        h('button.btn.sm', { type:'button', onclick: () => all(true) }, '모두 넣기'),
+        h('button.btn.sm', { type:'button', onclick: () => all(false) }, '모두 빼기')),
+      h('div', { style:{ maxHeight:'44vh', overflow:'auto', borderTop:'1px solid var(--hair)', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(150px, 1fr))' } },
+        boxes.map(b => h('label', { style:{ display:'flex', gap:'8px', alignItems:'center', padding:'7px 6px', borderBottom:'1px solid var(--hair-soft)', cursor:'pointer', fontSize:'14px' } }, b.cb,
+          h('span', `${hasCls && b.s.cls ? b.s.cls + '반 ' : ''}${numTxt(b.s.num) ? numTxt(b.s.num) + '번 ' : ''}${b.s.name}`))))),
+      [{ label:'이 묶음에서 칸 숨기기', run: () => { const all2 = st.items.filter(x => filled(x).length); if(itemsFor(st, grp).length <= 1){ toast('활동을 하나는 남겨 주세요'); return false; } grp.off = all2.filter(x => (grp.off || []).includes(x.id) || x === it).map(x => x.id); S.save(); V.rerender(true); toast(`「${it.title || '활동'}」을 이 묶음에서 뺐어요`); } },
+       { spacer: true }, { label:'취소' },
+       { label:'적용', primary: true, run: () => {
+         const used = new Map(vs.map(v => [v.id, 0]));
+         boxes.forEach(b => { const p = (b.s.picks || {})[it.id]; if(b.cb.checked && p && used.has(p.v)) used.set(p.v, used.get(p.v) + 1); });
+         let nOn = 0;
+         for(const b of boxes){
+           b.s.picks = b.s.picks || {};
+           const p = b.s.picks[it.id] = b.s.picks[it.id] || { v:'', add:'' };
+           if(!b.cb.checked){ p.v = SKIP; continue; }
+           nOn++;
+           if(used.has(p.v)) continue;   // 이미 고른 표현은 그대로
+           const best = vs.slice().sort((x, y) => used.get(x.id) - used.get(y.id))[0];
+           p.v = best ? best.id : ''; if(best) used.set(best.id, used.get(best.id) + 1);
+         }
+         S.save(); V.rerender(true); toast(`${no}번 활동을 ${nOn}명에게 넣었어요`);
+       } }]);
   }
   function ownCount(s){ return [s.pre, s.post].concat(Object.values(s.picks || {}).map(p => p.add)).filter(x => String(x || '').trim()).length; }
 
