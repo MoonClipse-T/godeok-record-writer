@@ -26,9 +26,13 @@ function parse(){
   let params = {};
   if(hh.startsWith('/')){ const [path, qs] = hh.slice(1).split('?'); new URLSearchParams(qs || '').forEach((v, k) => params[k] = v); hh = path.split('/').filter(Boolean).join('-'); }
   if(!hh) hh = 'home';
+  const pending0 = pending;
   if(pending){ params = pending; pending = null; }
-  else if(!Object.keys(params).length){ const s = navStore(); if(s && s.h === hh) params = s.params || {}; }
-  navStore({ h: hh, params });
+  // 화면마다 마지막으로 보던 자리(탭·학생·묶음)를 기억해 뒀다가, 다른 화면에 다녀와도 그 자리로 돌아와요
+  const s0 = navStore() || {}, by = s0.by || {};
+  if(!pending0 && !Object.keys(params).length) params = by[hh] || (s0.h === hh && s0.params) || {};
+  by[hh] = params;
+  navStore({ h: hh, params, by });
   const [route, sub] = hh.split('-');
   return { hh, route, sub, params };
 }
@@ -36,7 +40,7 @@ SGB.go = (route, params) => {
   pending = params || {};
   if((location.hash.slice(1) || 'home') === route) render(false); else location.hash = '#' + route;
 };
-SGB.setParams = (params) => { const s = navStore() || {}; navStore({ h: s.h || 'home', params: Object.assign(s.params || {}, params) }); };
+SGB.setParams = (params) => { const s = navStore() || {}; const h0 = s.h || 'home', p = Object.assign(s.params || {}, params); navStore({ h: h0, params: p, by: Object.assign(s.by || {}, { [h0]: p }) }); };
 function render(keepScroll){
   const { hh, route, sub, params } = parse();
   // 예전 주소: 활동 예시문 · 문장 배정은 이제 자율·자치 / 진로 화면 안의 탭
@@ -499,6 +503,7 @@ function start(){
   });
   SGB.initDownloads();
   window.addEventListener('hashchange', () => render(false));
+  window.addEventListener('pagehide', () => S.save());   // 창을 닫거나 다른 탭으로 갈 때 마지막 입력까지 저장
   // Ctrl+Z 되돌리기 · Ctrl+Y(또는 Ctrl+Shift+Z) 다시 하기
   // 글자 칸 안에서는 브라우저의 글자 되돌리기가 먼저, 더 되돌릴 글자가 없으면 사이트 전체 되돌리기
   document.addEventListener('keydown', e => {

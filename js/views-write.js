@@ -6,7 +6,10 @@ const E = SGB_ENGINE, AI = SGB_AI;
 const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
 
 const TARGETS = { seteuk:[250, 350, 450], haengteuk:[180, 240, 290], club:[250, 350, 450], jayul:null, career:null };
-let lastPrompt = null, busy = null;
+let lastPrompt = null;
+/* AI 작업은 다른 화면으로 가도 계속돼요 (학생·과목마다 따로). 끝나면 저장하고, 그 화면이 열려 있으면 다시 그려요 */
+const busy = new Map();   // '영역§열쇠' → AbortController
+let liveKey = null;       // 지금 ④ 한 명씩 쓰기에 열려 있는 글
 
 V.write = function(root, params){
   const d = S.d;
@@ -26,7 +29,8 @@ V.write = function(root, params){
   if(student && !student.home) dr.who = { cls: student.cls, num: student.num, name: student.name };
   const save = () => { dr.at = new Date().toISOString(); S.save(); };
   const nav = (p) => { const q = Object.assign({ s: student ? student.sid : '', subj: subject || undefined, t:'write' }, p); SGB.go('write-' + area, q); };
-  lastPrompt = null;
+  lastPrompt = null; liveKey = null;
+  const jk = area + '§' + key;
 
   // 공통 예시문 (자율·자치 / 진로)
   let common = '', commonBytes = 0;
@@ -62,6 +66,8 @@ V.write = function(root, params){
       h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.sid : '', subj: subject || undefined, set: cur ? cur.id : params.set, g: params.g }) }, h('span.step-n', n), l, c ? h('span.tab-n', c) : null))));
     if(tab !== 'write'){ V.bank(root, { embed: area, t: tab, set: params.set, g: params.g, subj: subject }); return; }
   }
+
+  liveKey = jk;
 
   /* 학생 고르기 */
   const idx = student ? students.indexOf(student) : -1;
@@ -343,11 +349,10 @@ V.write = function(root, params){
     await runAI(AI.refinePrompt(base, ta.value, ask), () => { refineIn.value = ''; });
   }
   async function runAI(prompt, after){
-    if(busy){ busy.abort(); }
-    const ctl = busy = new AbortController();
+    if(busy.has(jk)) busy.get(jk).abort();
+    const ctl = new AbortController(); busy.set(jk, ctl);
     const old = ta.value;
-    genBtn.disabled = true; clear(genBtn).append(h('span.spin'), ' 쓰는 중…');
-    ta.readOnly = true;
+    showBusy();
     try{
       const out = await AI.run(prompt, { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } });
       const r = AI.splitResult(out);
@@ -355,16 +360,20 @@ V.write = function(root, params){
       ta.value = r.text; dr.text = r.text; dr.notes = r.notes; dr.checks = {};
       Array.from(verify.querySelectorAll('input')).forEach(i => i.checked = false);
       save(); refresh(); renderNotes(); after && after();
-      toast('초안이 준비됐어요. 꼭 읽고 고쳐 주세요');
+      toast(ta.isConnected ? '초안이 준비됐어요. 꼭 읽고 고쳐 주세요' : `${student ? label(student) + ' ' : ''}${A.name} 초안이 준비됐어요. 저장해 뒀어요`);
     }catch(e){
       ta.value = old;
       if(!e.cancel && e.name !== 'AbortError') modal('AI 작성 실패', h('p', e.message), [{ label:'설정 열기', run: () => SGB.go('prefs') }, { label:'닫기', primary: true }]);
     }finally{
-      if(busy === ctl) busy = null;
-      ta.readOnly = false; genBtn.disabled = false; clear(genBtn).append(dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기');
+      if(busy.get(jk) === ctl) busy.delete(jk);
+      if(!busy.has(jk)){ ta.readOnly = false; genBtn.disabled = false; clear(genBtn).append(dr.text ? 'AI로 다시 쓰기' : 'AI로 초안 쓰기'); }
       modeTag.textContent = AI.modeLabel();
+      // 다른 화면에 다녀온 사이 끝났으면, 지금 열린 같은 글 화면에 결과를 보여 줘요
+      if(!ta.isConnected && liveKey === jk && location.hash === '#write-' + area) V.rerender(true);
     }
   }
+  function showBusy(){ genBtn.disabled = true; clear(genBtn).append(h('span.spin'), ' 쓰는 중…'); ta.readOnly = true; }
+  if(busy.has(jk)) showBusy();   // 다른 화면에 다녀와도 쓰는 중이면 그대로 표시
   genBtn.addEventListener('click', generate);
   function doCopy(){
     if(!ta.value.trim()) return toast('복사할 문장이 없어요');
