@@ -295,24 +295,6 @@ function materialsBox(list, onChange, opts){
     if(ok){ onChange(); draw(); toast(`자료 ${ok}개를 읽었어요. 이름을 누르면 꺼낸 글자를 볼 수 있어요`); }
   }
   const pick = async () => { const f = await pickFile(window.SGB_IO.MATERIAL_ACCEPT, true); if(f.length) take(f); };
-  // 사이트 주소로 읽기: 수업 아카이브처럼 웹에 올려 둔 자료
-  const pickUrl = () => {
-    const ta = h('textarea', { rows: 3, placeholder:'https://moonclipse-t.github.io/Animal-Nutrients/\n여러 개면 한 줄에 주소 하나씩', style:{ width:'100%' } });
-    modal('사이트 주소로 읽기', h('div',
-      h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '수업 자료가 올라가 있는 페이지 주소를 붙여넣어 주세요. 그 페이지를 실제로 띄워 보고 화면의 글자를 읽어요. 목록 페이지가 아니라 내용이 있는 페이지(차시별 자료)의 주소를 넣어야 해요.'),
-      ta,
-      h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginBottom:0 } }, '깃허브 페이지(github.io)처럼 읽기를 허용한 사이트만 돼요. 안 되는 사이트는 그 페이지를 Ctrl+S로 저장해서 html 파일로 올려 주세요.')),
-      [{ label:'취소' }, { label:'읽기', primary: true, run: async () => {
-        const urls = ta.value.split(/\s+/).map(x => x.trim()).filter(Boolean);
-        if(!urls.length){ toast('주소를 붙여넣어 주세요'); return false; }
-        const files = [];
-        busy.textContent = '사이트 읽는 중…';
-        for(const u of urls){ try{ files.push(await window.SGB_IO.urlFile(u)); }catch(e){ toast(e.message || `${u}을 읽지 못했어요`); } }
-        busy.textContent = '';
-        if(files.length) take(files);
-      } }]);
-    setTimeout(() => ta.focus(), 30);
-  };
   // 내 아카이브에서 고르기: 미리 꺼내 담아 둔 수업 사이트(강의자료·게임·시뮬레이터) 글 — 접속이 필요 없어 claude.ai 안에서도 돼요
   const ARCH = (window.SGB_ARCHIVE || {}).items || [];
   const pickArch = () => {
@@ -340,7 +322,7 @@ function materialsBox(list, onChange, opts){
   };
   const btn = h('button.btn.sm', { type:'button', onclick: pick }, opts.label || '+ 자료 올리기');
   const box = h('div.mat-box',
-    h('div.mat-row', btn, ARCH.length ? h('button.btn.sm', { type:'button', onclick: pickArch }, '+ 내 아카이브에서 고르기') : null, h('button.btn.sm', { type:'button', onclick: pickUrl }, '+ 사이트 주소로 읽기'), h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
+    h('div.mat-row', btn, ARCH.length ? h('button.btn.sm', { type:'button', onclick: pickArch }, '+ 내 아카이브에서 고르기') : null, h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
     h('div.mat-hint', opts.hint || 'PDF · 한글(hwp·hwpx) · 워드 · 파워포인트 · 엑셀 · 웹 문서(html) · 텍스트'),
     chips);
   box._take = take;   // 화면 어디에 놓아도 이 칸으로 (아래 matDrop)

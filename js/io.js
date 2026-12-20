@@ -411,7 +411,8 @@ async function readMaterial(file){
   if(text.length < 20) throw new Error(`${file.name}: 글자를 거의 찾지 못했어요. 스캔한 PDF(사진)이면 읽을 수 없어요.`);
   return { name: file.name, text };
 }
-/* 사이트 주소 → 자료 파일. 브라우저가 직접 그 주소를 읽어 와요 (서버를 거치지 않음).
+/* (화면에는 버튼이 없어요 — data/archive.js의 [내 아카이브]를 다시 꺼내 담을 때 쓰는 도구)
+   사이트 주소 → 자료 파일. 브라우저가 직접 그 주소를 읽어 와요 (서버를 거치지 않음).
    깃허브 페이지처럼 다른 사이트에서 읽기를 허용한 곳만 돼요. 막힌 곳은 저장(Ctrl+S)해서 html 파일로 올리도록 안내. */
 async function urlFile(u){
   let url;
