@@ -50,15 +50,7 @@ function parts(st, stu){
 const compose = (st, stu) => SGB.joinSentences(parts(st, stu).map(x => x.t));
 
 /* ── 두 문장이 얼마나 비슷한가 (글자 두 개씩 겹치는 비율) */
-function sim(a, b){
-  a = String(a || '').replace(/[^가-힣A-Za-z0-9]/g, ''); b = String(b || '').replace(/[^가-힣A-Za-z0-9]/g, '');
-  if(!a || !b) return 0; if(a === b) return 1;
-  const grams = s => { const m = new Map(); for(let i = 0; i < s.length - 1; i++){ const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
-  const A = grams(a), B = grams(b); let hit = 0, n = 0;
-  for(const [g, c] of A){ hit += Math.min(c, B.get(g) || 0); n += c; }
-  for(const c of B.values()) n += c;
-  return n ? 2 * hit / n : 0;
-}
+const sim = AI.sim;
 const SIM_WARN = 0.72;
 
 /* ── 명렬표와 이어진 학생인지 (작성 화면으로 보낼 수 있는지) */
@@ -353,7 +345,7 @@ V.bank = function(root, params){
     const go = h('button.btn.primary', '활동 하나로 표현 쓰기');
     const put = h('button.btn.dark', { style:{ display:'none' } }, '이 활동 넣기');
     let made = [];
-    const planOf = () => AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
+    const planOf = () => AI.planPrompt({ area: st.area, subj: st.subj, memo: memo.value, about: memo.value, count, targetChars: target, style, have: st.items.filter(it => filled(it).length).map(it => String(it.title || '').trim()).filter(Boolean), refs: SGB.materialsText(st.materials) });
     const talk = askBox('plan:' + st.id, P, planOf);
     const show = txt => {
         made = AI.splitPlan(txt);
