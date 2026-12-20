@@ -277,6 +277,9 @@ async function importFlow(){
   }catch(e){ modal('엑셀을 읽지 못했어요', h('p', e.message || String(e))); }
 }
 
+/* 글(영역§열쇠) → 그 학생이 들어 있는 학생 묶음 이름. [내가 쓴 글]에서 학년·반 묶음별로 나눠 보는 데 써요 */
+V.bankGroupsOf = () => { const m = new Map(); for(const st of sets()) for(const g of st.groups || []) for(const s of g.students || []){ const id = st.area + '§' + draftKey(st, s); if(!m.has(id)) m.set(id, g.name || ''); } return m; };
+
 /* ════════ 화면 ════════ */
 V.bank = function(root, params){
   const d = S.d;

@@ -50,11 +50,14 @@ function collect(){
   }
   // 다른 반 학생이 섞여 있으면 우리 반 학생에게도 반을 붙여 보여요
   if(items.some(it => it.cls)) items.forEach(it => { if(it.num !== null && !it.cls && d.settings.cls) it.cls = d.settings.cls; });
+  // ② 학생별 고르기의 학생 묶음(1학년·2학년 등)별로 나눠 볼 수 있게
+  const gmap = V.bankGroupsOf ? V.bankGroupsOf() : new Map();
+  items.forEach(it => { it.grp = gmap.get(it.id) || ''; });
   const order = Object.keys(window.AREAS);
-  items.sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.subj.localeCompare(b.subj, 'ko') || (a.num === null) - (b.num === null) || (+a.cls || 0) - (+b.cls || 0) || (a.num || 0) - (b.num || 0));
+  items.sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area) || a.subj.localeCompare(b.subj, 'ko') || a.grp.localeCompare(b.grp, 'ko', { numeric: true }) || (a.num === null) - (b.num === null) || (+a.cls || 0) - (+b.cls || 0) || (a.num || 0) - (b.num || 0));
   return items;
 }
-const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${SGB.numTxt(it.num) ? it.num + '번' : ''}${it.name ? ' ' + it.name : ''}`.trim();
+const who = it => it.num === null ? '연습 (학생 없음)' : `${it.cls ? it.cls + '반 ' : ''}${SGB.numTxt(it.num) ? it.num + '번' : ''}${it.name ? ' ' + it.name : ''}`.replace(/\s+/g, ' ').trim();
 /* 학생부에 들어갈 글 전체 (자율·자치 / 진로는 개인 문장 + 공통 예시문) */
 const full = it => it.common ? SGB.joinSentences(it.ownFirst ? [it.dr.text, it.common] : [it.common, it.dr.text]) : String(it.dr.text || '');
 const stopCount = it => E.lint(full(it), it.area, { limitChars: it.lim }).filter(x => x.level === 'stop').length;
@@ -64,6 +67,8 @@ V.mine = function(root, params){
   const items = collect();
   let area = params.a && (params.a === 'all' || window.AREAS[params.a]) ? params.a : 'all';
   let q = params.q || '';
+  const grps = [...new Set(items.map(it => it.grp))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'ko', { numeric: true }));
+  let grp = grps.length > 1 && grps.includes(params.g) ? params.g : null;   // null = 모든 묶음
   let sel = items.find(it => it.id === params.sel) || null;
   const keep = p => SGB.setParams(p);
 
@@ -88,6 +93,15 @@ V.mine = function(root, params){
   root.appendChild(h('div.tabs', [['all', '전체']].concat(Object.values(window.AREAS).map(A => [A.key, A.name])).filter(([k]) => k === 'all' || count(k))
     .map(([k, l]) => h('button' + (k === area ? '.on' : ''), { onclick: () => { keep({ a: k }); V.rerender(true); } }, l, h('span.tab-n', String(count(k)))))));
 
+  // 학생 묶음 고르기 (1학년 · 2학년처럼 묶음이 둘 이상일 때)
+  if(grps.length > 1){
+    const inArea = g => items.filter(it => (area === 'all' || it.area === area) && (g === null || it.grp === g)).length;
+    root.appendChild(h('div.row', { style:{ gap:'8px', margin:'0 0 14px', alignItems:'center' } },
+      h('span.bank-cap', '학생 묶음'),
+      h('div.seg', [[null, '모두']].concat(grps.map(g => [g, g || '묶음 없음'])).filter(([g]) => g === null || inArea(g)).map(([g, l]) =>
+        h('button' + (g === grp ? '.on' : ''), { onclick: () => { keep({ g: g === null ? '*' : g }); V.rerender(true); } }, `${l} · ${inArea(g)}`)))));
+  }
+
   // 찾아 바꾸기
   const findIn = h('input', { type:'text', value: q, placeholder:'찾을 낱말', 'aria-label':'찾을 낱말' });
   const repIn = h('input', { type:'text', placeholder:'바꿀 말 (비우면 지움)', 'aria-label':'바꿀 말' });
@@ -105,7 +119,7 @@ V.mine = function(root, params){
   root.appendChild(h('div.mine', listEl, editEl));
 
   const rows = new Map();
-  function visible(){ return items.filter(it => (area === 'all' || it.area === area) && (!q || full(it).includes(q))); }
+  function visible(){ return items.filter(it => (area === 'all' || it.area === area) && (grp === null || it.grp === grp) && (!q || full(it).includes(q))); }
   function occ(t){ if(!q) return 0; let n = 0, i = -1; while((i = t.indexOf(q, i + 1)) >= 0) n++; return n; }
   function drawList(){
     clear(listEl); rows.clear();
@@ -113,9 +127,11 @@ V.mine = function(root, params){
     const total = vis.reduce((s, it) => s + occ(full(it)), 0);
     hits.textContent = q ? (total ? `${vis.length}개 글에서 ${total}곳` : '찾은 곳 없음') : '';
     if(!vis.length){ listEl.appendChild(h('div.empty', h('b', '조건에 맞는 글이 없어요'), q ? `‘${q}’이(가) 들어간 글이 없어요.` : '')); return; }
-    let lastArea = '';
+    let lastArea = '', lastGrp = null;
     for(const it of vis){
-      if(area === 'all' && it.area !== lastArea){ lastArea = it.area; listEl.appendChild(h('div.mine-group', h('span.sq.' + window.AREAS[it.area].tint), window.AREAS[it.area].name)); }
+      if(area === 'all' && it.area !== lastArea){ lastArea = it.area; lastGrp = null; listEl.appendChild(h('div.mine-group', h('span.sq.' + window.AREAS[it.area].tint), window.AREAS[it.area].name)); }
+      // 모든 묶음을 함께 볼 때는 묶음이 바뀌는 곳에 작은 제목
+      if(grp === null && grps.length > 1 && it.grp !== lastGrp){ lastGrp = it.grp; listEl.appendChild(h('div.mine-group', { style:{ fontWeight:500, color:'var(--steel)', paddingLeft:'22px' } }, it.grp || '묶음 없음')); }
       const row = h('div.mine-item' + (sel && sel.id === it.id ? '.on' : ''), { tabindex: 0, role:'button', onclick: () => pick(it), onkeydown: e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(it); } } });
       rows.set(it.id, () => fillRow(row, it));
       fillRow(row, it);
