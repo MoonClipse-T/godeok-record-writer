@@ -271,6 +271,7 @@ function materialsBox(list, onChange, opts){
       h('span.mat-n', `${m.text.length.toLocaleString()}자${m.cut ? ' (앞부분만)' : ''}`),
       h('button.mat-x', { type:'button', title:'이 자료 빼기', 'aria-label': m.name + ' 빼기', onclick: () => { list.splice(i, 1); onChange(); draw(); } }, '✕'))));
   };
+  const draw0 = () => draw();
   function view(m){
     const ta = h('textarea', { rows: 14, style:{ width:'100%', fontSize:'13.5px', lineHeight:'1.65' } }); ta.value = m.text;
     modal(m.name, h('div',
@@ -312,9 +313,34 @@ function materialsBox(list, onChange, opts){
       } }]);
     setTimeout(() => ta.focus(), 30);
   };
+  // 내 아카이브에서 고르기: 미리 꺼내 담아 둔 수업 사이트(강의자료·게임·시뮬레이터) 글 — 접속이 필요 없어 claude.ai 안에서도 돼요
+  const ARCH = (window.SGB_ARCHIVE || {}).items || [];
+  const pickArch = () => {
+    const q = h('input', { type:'text', placeholder:'찾기 (예: 소화, 별, 방탈출)' });
+    const rows = h('div', { style:{ maxHeight:'46vh', overflow:'auto', marginTop:'10px', borderTop:'1px solid var(--hair)' } });
+    const on = new Set();
+    const draw = () => {
+      const k = q.value.trim().toLowerCase();
+      clear(rows).append(...ARCH.filter(a => !k || (a.name + ' ' + a.repo + ' ' + a.text.slice(0, 400)).toLowerCase().includes(k)).map(a => h('label', { style:{ display:'flex', gap:'10px', alignItems:'flex-start', padding:'8px 4px', borderBottom:'1px solid var(--hair-soft)', cursor:'pointer' } },
+        h('input', { type:'checkbox', checked: on.has(a) || undefined, onchange: e => { e.target.checked ? on.add(a) : on.delete(a); } }),
+        h('span', { style:{ flex:1, minWidth:0 } }, h('b', { style:{ fontSize:'14px' } }, a.name), h('span', { style:{ display:'block', fontSize:'12.5px', color:'var(--steel)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' } }, a.repo + ' · ' + a.text.replace(/〔[^〕]*〕/, '').replace(/\s+/g, ' ').slice(0, 70))),
+        h('span.mat-n', a.text.length.toLocaleString() + '자'))));
+    };
+    q.addEventListener('input', draw); draw();
+    modal('내 아카이브에서 고르기', h('div',
+      h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, `수업 사이트 ${ARCH.length}곳의 글을 미리 꺼내 담아 둔 것이에요 (${(window.SGB_ARCHIVE || {}).at || ''} 기준). 게임·시뮬레이터는 소개와 그 안에 나오는 안내·문제 문구가 들어 있어요. 쓴 활동을 골라 주세요.`),
+      q, rows),
+      [{ label:'취소' }, { label:'자료로 넣기', primary: true, run: () => {
+        if(!on.size){ toast('넣을 자료를 골라 주세요'); return false; }
+        let ok = 0;
+        for(const a of on){ if(list.length >= MAT_MAX_FILES){ toast(`자료는 ${MAT_MAX_FILES}개까지 올릴 수 있어요`); break; } if(list.some(m => m.name === a.name)) continue; list.push({ name: a.name, text: a.text }); ok++; }
+        if(ok){ onChange(); draw0(); toast(`자료 ${ok}개를 넣었어요. 이름을 누르면 내용을 볼 수 있어요`); }
+      } }]);
+    setTimeout(() => q.focus(), 30);
+  };
   const btn = h('button.btn.sm', { type:'button', onclick: pick }, opts.label || '+ 자료 올리기');
   const box = h('div.mat-box',
-    h('div.mat-row', btn, h('button.btn.sm', { type:'button', onclick: pickUrl }, '+ 사이트 주소로 읽기'), h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
+    h('div.mat-row', btn, ARCH.length ? h('button.btn.sm', { type:'button', onclick: pickArch }, '+ 내 아카이브에서 고르기') : null, h('button.btn.sm', { type:'button', onclick: pickUrl }, '+ 사이트 주소로 읽기'), h('span.mat-drop', '또는 파일을 여기로 끌어다 놓기'), busy),
     h('div.mat-hint', opts.hint || 'PDF · 한글(hwp·hwpx) · 워드 · 파워포인트 · 엑셀 · 웹 문서(html) · 텍스트'),
     chips);
   box._take = take;   // 화면 어디에 놓아도 이 칸으로 (아래 matDrop)

@@ -361,11 +361,36 @@ function htmlRendered(src, wait){
     setTimeout(() => finish(null), 9000);
   });
 }
+/* 게임·시뮬레이터처럼 화면 글자가 적은 페이지: 프로그램(스크립트) 안에 적어 둔 우리말 문구(안내·문제·대사·피드백)를 꺼내요.
+   어떤 게임인지 AI가 알 수 있게 하려는 것. 따옴표 안에 한글이 든 글만, 겹치는 것은 빼고. */
+const STR_CAP = 6000;
+function scriptStrings(js){
+  const out = [], seen = new Set(); let n = 0;
+  const re = /(["'`])((?:\\[\s\S]|(?!\1)[^\\]){4,400}?)\1/g;
+  for(let m; (m = re.exec(String(js || ''))) && n < STR_CAP; ){
+    if(!/[가-힣]{2,}/.test(m[2])) continue;
+    const t = m[2].replace(/\\n/g, ' ').replace(/\\(.)/g, '$1').replace(/\$\{[^}]*\}/g, '○').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if(t.length < 4 || seen.has(t)) continue;
+    // 프로그램 조각(따옴표 사이에 낀 코드·태그)은 버리고 사람이 읽는 우리말 문장만: 한글이 글자의 절반 가까이
+    if(/[{}=;<>\\]|\bfunction\b|\bclass\b/.test(t) || (t.match(/[가-힣]/g) || []).length < t.replace(/\s/g, '').length * .45) continue;
+    seen.add(t); out.push(t); n += t.length;
+  }
+  return out;
+}
 async function htmlMaterial(src){
   let text = htmlText(src);
   try{
     const r = await htmlRendered(src);
     if(r){ const t2 = htmlText(r); if(t2.replace(/\s/g, '').length > text.replace(/\s/g, '').length) text = t2; }
+  }catch(e){}
+  // 소개(검색용 설명)와 프로그램 속 문구 — 화면 글자만으로는 무슨 활동인지 알기 어려운 게임·시뮬레이터용
+  try{
+    const doc = new DOMParser().parseFromString(String(src), 'text/html');
+    const desc = ((doc.querySelector('meta[name="description"]') || {}).content || '').trim();
+    if(desc && !text.includes(desc)) text = text.replace(/^(〔[^\n]*〕\n)?/, (m) => m + `[소개] ${desc}\n`);
+    const has = text.replace(/\s+/g, ' ');
+    const strs = scriptStrings(Array.from(doc.querySelectorAll('script')).filter(x => !/json|importmap/i.test(x.type || '')).map(x => x.textContent).join('\n')).filter(t => !has.includes(t));
+    if(strs.length >= 3) text += '\n\n[프로그램 안에 들어 있는 글 — 진행하면서 화면에 나오는 안내·문제·대사]\n' + strs.join('\n');
   }catch(e){}
   return text;
 }
@@ -391,9 +416,17 @@ async function readMaterial(file){
 async function urlFile(u){
   let url;
   try{ url = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u); }catch(e){ throw new Error(`${u}: 주소를 확인해 주세요`); }
+  // claude.ai 아티팩트 안에서는 다른 사이트에 접속하는 것 자체가 막혀 있어요
+  if(window.SGB_AI && window.SGB_AI.inClaudeSite()) throw new Error('claude.ai 안에서는 다른 사이트를 읽을 수 없어요. 깃허브 사이트(moonclipse-t.github.io/godeok-record-writer)에서 열어 쓰거나, 그 페이지를 Ctrl+S로 저장한 html 파일을 올려 주세요.');
+  const get = u => fetch(u, { credentials:'omit' });
   let res;
-  try{ res = await fetch(url.href, { credentials:'omit' }); }
-  catch(e){ throw new Error(`${url.host}: 이 주소는 여기서 바로 읽을 수 없어요 (주소가 틀렸거나, 그 사이트나 지금 이 화면이 막아 둠). 그 페이지를 열어 Ctrl+S로 저장한 html 파일을 올려 주세요.`); }
+  try{ res = await get(url.href); }
+  catch(e){
+    // 폴더 주소 끝의 / 를 빼먹으면 깃허브 페이지가 다른 주소로 넘기면서 읽기가 막혀요 → / 를 붙여 한 번 더
+    const slash = !/\/$|\.[a-z0-9]+$/i.test(url.pathname);
+    try{ if(!slash) throw e; url.pathname += '/'; res = await get(url.href); }
+    catch(e2){ throw new Error(`${url.host}: 이 주소는 여기서 바로 읽을 수 없어요 (주소가 틀렸거나 그 사이트가 막아 둠). 주소의 대문자·소문자까지 맞는지 확인하거나, 그 페이지를 Ctrl+S로 저장한 html 파일을 올려 주세요.`); }
+  }
   if(!res.ok) throw new Error(`${url.href}: 페이지를 찾지 못했어요 (${res.status})`);
   const last = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || url.host);
   if(!/html/i.test(res.headers.get('content-type') || '')) return new File([await res.blob()], last);   // PDF·문서 파일 주소면 그 파일 그대로
@@ -402,6 +435,21 @@ async function urlFile(u){
   const base = `<base href="${url.href.replace(/"/g, '&quot;')}">`;
   src = /<head[^>]*>/i.test(src) ? src.replace(/<head[^>]*>/i, m => m + base) : base + src;
   const title = ((src.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const quiet = async (u, cap) => { try{ const r = await get(u); return r.ok ? (await r.text()).slice(0, cap) : ''; }catch(e){ return ''; } };
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let extra = '';
+  // 같은 사이트의 따로 떨어진 스크립트 파일: 그 안의 문구도 읽을 수 있게 붙여 둠 (실행은 하지 않아요)
+  const srcs = Array.from(new DOMParser().parseFromString(src, 'text/html').querySelectorAll('script[src]')).map(x => { try{ return new URL(x.getAttribute('src'), url.href); }catch(e){ return null; } }).filter(x => x && x.host === url.host).slice(0, 8);
+  for(const js of await Promise.all(srcs.map(x => quiet(x.href, 600000)))) if(js) extra += `<script type="text/x-sgb-source">${js.replace(/<\/script/gi, '<\\/script')}</script>`;
+  // 깃허브 페이지면 저장소에 적어 둔 설명과 README (무슨 자료·게임인지 가장 잘 적혀 있는 곳)
+  const gh = url.host.match(/^([^.]+)\.github\.io$/i), repo = url.pathname.split('/').filter(Boolean)[0];
+  if(gh && repo){
+    let about = '';
+    try{ about = String(JSON.parse(await quiet(`https://api.github.com/repos/${gh[1]}/${repo}`, 200000) || '{}').description || ''); }catch(e){}
+    const readme = (await quiet(`https://raw.githubusercontent.com/${gh[1]}/${repo}/HEAD/README.md`, 4000)).replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim();
+    if(about || readme) extra += `<section><p>[만든 사람이 적어 둔 소개]</p>${about ? `<p>${esc(about)}</p>` : ''}${readme.split(/\n+/).map(l => `<p>${esc(l)}</p>`).join('')}</section>`;
+  }
+  if(extra) src = /<\/body>/i.test(src) ? src.replace(/<\/body>(?![\s\S]*<\/body>)/i, extra + '</body>') : src + extra;
   return new File([src], (title || last).slice(0, 60) + '.html', { type:'text/html' });
 }
 /* 파일 하나 → 명렬표 */
