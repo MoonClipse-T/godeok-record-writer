@@ -33,14 +33,49 @@ function go(p){
   SGB.go('write-' + area, Object.assign({ t:'items' }, p, { subj: st && st.subj ? st.subj : p.subj }));
 }
 
+/* 학생마다: 어떤 활동은 일부러 빼기(SKIP), 활동을 잇는 순서 바꾸기(stu.order = 활동 id 순서) */
+const SKIP = 'x';
+function ordered(st, stu){
+  const o = stu.order;
+  if(!o || !o.length) return st.items;
+  const at = id => { const i = o.indexOf(id); return i < 0 ? 1e6 : i; };
+  return st.items.slice().sort((a, b) => at(a.id) - at(b.id) || st.items.indexOf(a) - st.items.indexOf(b));
+}
+const orderText = (st, stu) => ordered(st, stu).filter(it => filled(it).length).map(it => st.items.indexOf(it) + 1);
+const isMoved = (st, stu) => orderText(st, stu).some((n, i, a) => i && a[i - 1] > n);
+function shuffle(a, rand){ a = a.slice(); for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+/* 묶음 전체: 학생마다 활동 순서를 다르게 섞기 (가능한 순서를 골고루 돌려 써요) */
+function shuffleOrders(st, grp){
+  const ids = st.items.filter(it => filled(it).length).map(it => it.id);
+  const rand = SGB.rng((Date.now() & 0xffffff) + 11);
+  let prev = '';
+  for(const s of grp.students){
+    let o = shuffle(ids, rand);
+    for(let k = 0; k < 6 && o.join() === prev; k++) o = shuffle(ids, rand);   // 바로 앞 학생과 같은 순서는 피하기
+    s.order = o; prev = o.join();
+  }
+}
+/* 묶음 전체: 학생마다 활동 n개를 무작위로 빼기 (활동마다 빠지는 학생 수가 비슷하게) */
+function randomSkip(st, grp, n){
+  const items = st.items.filter(it => filled(it).length);
+  const rand = SGB.rng((Date.now() & 0xffffff) + 13);
+  const cnt = new Map(items.map(it => [it.id, 0]));
+  for(const s of grp.students){
+    s.picks = s.picks || {};
+    items.forEach(it => { const p = s.picks[it.id]; if(p && p.v === SKIP) p.v = ''; });   // 새로 정해요
+    const pick = shuffle(items, rand).sort((a, b) => cnt.get(a.id) - cnt.get(b.id)).slice(0, Math.min(n, items.length - 1));
+    for(const it of pick){ (s.picks[it.id] = s.picks[it.id] || { v:'', add:'' }).v = SKIP; cnt.set(it.id, cnt.get(it.id) + 1); }
+  }
+}
+
 /* ── 문장 조립: 앞쪽 개인 → (활동 표현 → 추가기록) × n → 뒤쪽 개인 */
 function parts(st, stu){
   const out = [];
   const push = (t, own) => { t = SGB.tidySentences(SGB.endDot(t)); if(t) out.push({ t, own }); };   // 조각마다 끝에 온점
   push(stu.pre, true);
-  for(const it of st.items){
+  for(const it of ordered(st, stu)){
     const p = (stu.picks || {})[it.id] || {};
-    const v = it.vars.find(x => x.id === p.v);
+    const v = it.vars.find(x => x.id === p.v);   // 일부러 뺀 활동(SKIP)은 맞는 표현이 없어 저절로 빠져요
     if(v) push(v.text, false);
     push(p.add, true);
   }
@@ -77,6 +112,7 @@ function autoAssign(st, grp, onlyEmpty){
     studs.forEach((s, i) => {
       s.picks = s.picks || {};
       const p = s.picks[it.id] = s.picks[it.id] || { v:'', add:'' };
+      if(p.v === SKIP) return;   // 일부러 뺀 칸은 그대로
       if(onlyEmpty && p.v && used.has(p.v)) return;
       const pref = (i + off + j * Math.floor(i / n)) % n;
       let best = vs[pref], score = Infinity;
@@ -92,7 +128,7 @@ function autoAssign(st, grp, onlyEmpty){
       let key = keyOf(s);
       if(key.replace(/\|/g, '') && seen.has(key)){
         outer: for(let j = items.length - 1; j >= 0; j--){
-          const vs = filled(items[j]); if(vs.length < 2) continue;
+          const vs = filled(items[j]); if(vs.length < 2 || ((s.picks || {})[items[j].id] || {}).v === SKIP) continue;
           const cur = vs.findIndex(v => v.id === ((s.picks || {})[items[j].id] || {}).v);
           for(let k = 1; k < vs.length; k++){
             const cand = vs[(cur + k + vs.length) % vs.length].id;
@@ -614,6 +650,24 @@ V.bank = function(root, params){
       h('button.btn.ghost.sm', { onclick: async () => { if(!(await confirmBox('고른 표현 비우기', '이 묶음 학생들의 표현 선택(A~P)을 모두 비울까요? 개인 문장과 추가기록은 남아요.', '비우기'))) return; grp.students.forEach(s => Object.values(s.picks || {}).forEach(p => p.v = '')); S.save(); V.rerender(true); } }, '고른 것 비우기'),
       h('span.spacer'),
       h('span.bank-legend', h('i.lg-dup'), '같은 문장이 되는 학생', h('i.lg-over'), '글자 수 초과')));
+    // 학생마다 다르게 보이게: 활동을 잇는 순서 섞기 · 활동 일부 빼기
+    const anyMoved = grp.students.some(s => isMoved(st, s)), anySkip = grp.students.some(s => Object.values(s.picks || {}).some(p => p.v === SKIP));
+    root.appendChild(h('div.bank-tools',
+      h('span.bank-cap', '학생마다 다르게'),
+      h('button.btn.sm', { disabled: items.length < 2 || undefined, title:'활동을 이어 붙이는 순서를 학생마다 다르게 섞어요. 고른 표현은 그대로예요.', onclick: () => { shuffleOrders(st, grp); S.save(); V.rerender(true); toast('학생마다 활동 순서를 섞었어요. 누를 때마다 다시 섞여요'); } }, '활동 순서 섞기'),
+      anyMoved ? h('button.btn.ghost.sm', { onclick: () => { grp.students.forEach(s => delete s.order); S.save(); V.rerender(true); toast('활동 순서를 원래대로 돌렸어요'); } }, '순서 원래대로') : null,
+      h('button.btn.sm', { disabled: items.length < 2 || undefined, title:'학생마다 활동 몇 개를 빼고 써요. 뺀 칸은 ✕로 표시되고, 골고루 채우기를 눌러도 비워 둬요.', onclick: () => {
+        const nIn = h('input', { type:'number', min: 1, max: items.length - 1, value: 1, style:{ width:'90px' } });
+        modal('활동 무작위로 빼기', h('div',
+          h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, `활동 ${items.length}개 중에서 학생마다 몇 개를 뺄지 정해 주세요. 어떤 활동이 빠질지는 학생마다 다르게, 활동마다 비슷한 수로 나눠요. 특정 학생·활동만 빼려면 표의 칸에서 ✕를 고르면 돼요.`),
+          h('label', { style:{ display:'flex', gap:'10px', alignItems:'center', fontSize:'14px' } }, '학생마다', nIn, '개 빼기')),
+          [{ label:'취소' }, { label:'빼기', primary: true, run: () => {
+            const n = Math.round(+nIn.value);
+            if(!(n >= 1 && n <= items.length - 1)){ toast(`1~${items.length - 1} 사이로 적어 주세요`); return false; }
+            randomSkip(st, grp, n); S.save(); V.rerender(true); toast(`학생마다 활동 ${n}개를 뺐어요. 빈 칸은 [빈 칸 골고루 채우기]로 채워요`);
+          } }]);
+      } }, '활동 무작위로 빼기'),
+      anySkip ? h('button.btn.ghost.sm', { onclick: () => { grp.students.forEach(s => Object.values(s.picks || {}).forEach(p => { if(p.v === SKIP) p.v = ''; })); S.save(); V.rerender(true); toast('뺀 칸을 되돌렸어요. [빈 칸 골고루 채우기]로 채워요'); } }, '뺀 것 되돌리기') : null));
 
     // 표현 한눈에 보기
     root.appendChild(h('details.var-ref', { open: true }, h('summary', '표현 한눈에 보기', h('span', ' · 칸에서 글자를 고르면 그 표현이 들어가요')),
@@ -635,8 +689,9 @@ V.bank = function(root, params){
           const p = (s.picks || {})[it.id] || {};
           const sel = h('select.pick', { 'aria-label': `${s.name} ${it.title || ''} 표현` },
             h('option', { value:'' }, '—'),
-            it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null));
-          const tip = () => { const v = it.vars.find(x => x.id === sel.value); sel.title = v ? v.text : '고르지 않음'; sel.classList.toggle('empty', !sel.value); };
+            it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null),
+            h('option', { value: SKIP, selected: p.v === SKIP || undefined }, '✕'));
+          const tip = () => { const v = it.vars.find(x => x.id === sel.value); sel.title = v ? v.text : sel.value === SKIP ? '이 활동은 넣지 않음 (골고루 채우기를 눌러도 비워 둬요)' : '고르지 않음'; sel.classList.toggle('empty', !sel.value); sel.classList.toggle('skip', sel.value === SKIP); };
           tip();
           sel.addEventListener('change', () => { s.picks = s.picks || {}; (s.picks[it.id] = s.picks[it.id] || { v:'', add:'' }).v = sel.value; tip(); S.save(); refreshAll(); });
           const extra = p.add && p.add.trim();
@@ -651,6 +706,7 @@ V.bank = function(root, params){
         clear(stat);
         const same = dm.get(s.id);
         if(same) stat.appendChild(h('span.tag.stop', { title: '완성 문장이 똑같아요. 표현을 하나 바꾸거나 개인 문장을 넣어 주세요.' }, same.map(whoName).join(', ') + '과 같음'));
+        if(isMoved(st, s)) stat.appendChild(h('span.tag.gray', { title:'이 학생은 활동을 이 순서로 이어 붙여요' }, '순서 ' + orderText(st, s).join('·')));
         tr.classList.toggle('dup', !!same); tr.classList.toggle('over', over);
       };
       rowsUpd.set(s.id, upd); upd(dups);
@@ -668,7 +724,10 @@ V.bank = function(root, params){
   /* 학생 한 명: 앞·뒤 개인 문장, 활동별 추가기록 */
   function personal(s, items, after){
     const prev = h('p.own-prev'), meter = h('div.meter-txt'), lint = h('div.lint', { style:{ padding:'0' } });
+    const ordTxt = h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } });
+    const orderedIds = () => ordered(st, s).filter(x => items.includes(x)).map(x => x.id);
     const show = () => {
+      ordTxt.textContent = isMoved(st, s) ? '지금 순서: ' + orderText(st, s).join(' → ') : '';
       clear(prev);
       const ps = parts(st, s);
       ps.forEach((x, i) => { if(i) prev.appendChild(document.createTextNode(' ')); prev.appendChild(x.own ? h('mark.own', x.t) : h('span', x.t)); });
@@ -704,13 +763,18 @@ V.bank = function(root, params){
     const body = h('div.own-box',
       idRow,
       h('label.f', h('div.lab', h('b', '앞쪽 개인 문장'), h('span.ask', '모든 표현 앞에 들어가요')), area(s.pre, '예) 실험 도구를 미리 점검하고 모둠원에게 역할을 제안함.', v => s.pre = v)),
+      items.length > 1 ? h('div.row', { style:{ gap:'8px', margin:'4px 0 10px' } }, h('span.bank-cap', '활동을 잇는 순서'),
+        h('button.btn.sm', { type:'button', onclick: () => { const ids = items.map(x => x.id); let o = shuffle(ids, Math.random); for(let k = 0; k < 6 && o.join() === orderedIds().join(); k++) o = shuffle(ids, Math.random); s.order = o; S.save(); show(); } }, '이 학생만 섞기'),
+        h('button.btn.ghost.sm', { type:'button', onclick: () => { delete s.order; S.save(); show(); } }, '원래대로'),
+        ordTxt) : null,
       h('div.own-items', items.map(it => {
         s.picks = s.picks || {};
         const p = s.picks[it.id] = s.picks[it.id] || { v:'', add:'' };
         const txt = h('div.own-var');
-        const draw = () => { const v = it.vars.find(x => x.id === p.v); clear(txt).append(v ? v.text : '— 이 활동은 넣지 않음'); txt.classList.toggle('muted', !v); };
+        const draw = () => { const v = it.vars.find(x => x.id === p.v); clear(txt).append(v ? v.text : p.v === SKIP ? '✕ 이 활동은 넣지 않음' : '— 아직 고르지 않음'); txt.classList.toggle('muted', !v); };
         const sel = h('select.pick', { onchange: e => { p.v = e.target.value; S.save(); draw(); show(); } }, h('option', { value:'' }, '—'),
-          it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null));
+          it.vars.map((v, k) => String(v.text || '').trim() ? h('option', { value: v.id, selected: v.id === p.v || undefined }, letter(k)) : null),
+          h('option', { value: SKIP, selected: p.v === SKIP || undefined }, '✕'));
         draw();
         const addIn = h('input', { type:'text', value: p.add || '', placeholder:'이 활동 뒤에 덧붙일 내용 (추가기록)' });
         addIn.addEventListener('input', () => { p.add = addIn.value; saveSoon(); show(); });

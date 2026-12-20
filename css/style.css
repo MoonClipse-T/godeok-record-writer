@@ -645,6 +645,7 @@ textarea.var-ta:focus{background:var(--canvas);outline-color:transparent;border-
 .bank-grid td.c{text-align:center;position:relative;white-space:nowrap}
 select.pick{width:58px;padding:5px 22px 5px 10px;font-family:var(--mono);font-size:13.5px;font-weight:600;background-position:calc(100% - 13px) 52%,calc(100% - 8px) 52%;background-color:var(--canvas);border:1px solid var(--hair);border-bottom-color:var(--hair-strong)}
 select.pick.empty{color:var(--muted);font-weight:400}
+select.pick.skip{color:var(--stone);background-color:var(--fill-2);font-weight:400}
 .add-dot{position:absolute;top:3px;right:2px;width:14px;height:14px;display:grid;place-items:center;font-size:11px;background:var(--plum);color:#fff;cursor:help}
 .bank-grid td.len{font-family:var(--mono);font-size:12.5px;color:var(--steel);white-space:nowrap}
 td.len.over{color:var(--err);font-weight:600}
