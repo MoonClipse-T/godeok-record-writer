@@ -389,6 +389,7 @@ V.bank = function(root, params){
     const empty = st.items.every(it => !String(it.title || '').trim() && !filled(it).length);
     const memo = h('textarea.ai-plan-memo', { rows: 4, placeholder: st.area === 'seteuk'
       ? '예) 1학기에 광합성 실험을 모둠별로 했고, 빛 세기 바꿔 가며 기포 수 세서 그래프로 정리함. 단원 끝나고 식물 관련 주제로 모둠 발표도 했음. 수업 시간엔 대체로 질문 많이 하고 실험 도구 정리도 잘함.'
+      : st.area === 'haengteuk' ? '예) 1년 동안 학급 텃밭을 돌아가며 가꾸고 상추를 키워 나눠 먹음. 책임감이랑 나누는 마음이 드러나게 써 줘.\n예) 조용하지만 맡은 일은 끝까지 하는 학생에게 넣을 표현'
       : '예) 동아리에서 1학기엔 천체 관측 계획 세우고 망원경 다루는 법 배움. 2학기엔 학교 축제 부스 운영함. 관측 일지는 매번 씀.' });
     memo.value = st.planMemo || '';
     memo.addEventListener('input', () => { st.planMemo = memo.value; saveSoon(); });
@@ -457,6 +458,7 @@ V.bank = function(root, params){
     const box = h('details.ai-plan' + (empty ? '' : ''), { open: empty || !!P.txt || !!JOBS.get('plan:' + st.id).running || undefined },
       h('summary', h('b', '대충 적으면 AI가 활동과 표현을 써 줘요'), h('span', empty ? '' : ' — 활동을 더 넣을 때')),
       h('div.ai-plan-body',
+        st.area === 'haengteuk' ? h('div.callout.info', { style:{ marginBottom:'12px' } }, h('span.ic', 'ⓘ'), h('div', h('p', h('b', '한 학생의 행특은 '), h('a', { href:'#write-haengteuk', onclick: e => { e.preventDefault(); SGB.go('write-haengteuk', { t:'write' }); } }, '④ 한 명씩 쓰기'), h('b', '에서 써요. '), '여기는 여러 학생에게 나눠 넣을 짧은 표현을 만드는 곳이에요.'))) : null,
         h('p.ai-plan-lead', '활동 하나를 생각나는 대로 적거나 그 활동의 자료를 올려 주세요. "이 활동의 핵심은 ~야", "~가 드러나게 써 줘"처럼 말하듯 적어도 그대로 따라요. 한 번 누르면 활동 하나로 종합해서, 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 나온 뒤에는 아래 칸에 이어서 고쳐 달라고 할 수 있어요. 적은 사실과 자료에 있는 내용만 쓰고, 학생 이름은 보내지 않아요.'),
         memo,
         h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '선택 · 올리면 AI가 읽고 활동 내용을 더 정확히 써요')), mats),

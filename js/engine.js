@@ -367,6 +367,11 @@ function lint(text, area, opts){
     const r = window.LINT_CHANG_DATE; const re = new RegExp(r.re.source, 'g'); const f = t.match(re);
     if(f) out.push({ level: r.level, hit: f.slice(0, 3).join(', '), why: r.why });
   }
+  // 행특: 단점을 그대로 적은 표현
+  if(area === 'haengteuk'){
+    const f = t.match(/[가-힣]*(부족|미흡|아쉬|아쉽|산만|게으|지각|무단|욱하|지적을)[가-힣]*|(보완|개선|노력|지도|집중력?|관심)이?\s?(필요|요구|요망)[가-힣]*|[가-힣]+\s필요가\s?있[가-힣]*/g);
+    if(f) out.push({ level:'check', hit: Array.from(new Set(f.map(x => x.trim()))).slice(0, 4).join(', '), why:'단점을 그대로 적은 표현일 수 있어요. 가급적 부정적 내용은 지양하고, 꼭 써야 하면 변화 가능성을 함께 적어요 (연수자료 28쪽).' });
+  }
   // 영문
   const en = (t.match(/[A-Za-z][A-Za-z\-]+/g) || []).filter(w => !window.ALLOWED_EN.includes(w.toUpperCase()) && !(opts.allowEn || []).includes(w));
   if(en.length) out.push({ level:'check', hit: Array.from(new Set(en)).slice(0, 4).join(', '), why:'문자는 한글로 입력. 영문은 일반화된 명사(CEO, PD, UCC, IT, POP, CF, TV, PAPS, SNS, PPT, AI 등)·고유 명사(도서명·저자명)·단위 등 부득이한 경우만 (기재요령 28쪽).' });

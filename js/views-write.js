@@ -62,7 +62,7 @@ V.write = function(root, params){
   /* 교과 세특 · 동아리 · 행특: ① 활동과 표현 → ② 학생별 고르기 → ③ 완성 문장 → ④ 한 명씩 쓰기 (엑셀 입력 양식과 같은 흐름) */
   if(bankArea){
     const mine = V.bankSets ? V.bankSets(area) : [];
-    const tab = ['items', 'students', 'result', 'write'].includes(params.t) ? params.t : (mine.length ? 'write' : 'items');
+    const tab = ['items', 'students', 'result', 'write'].includes(params.t) ? params.t : (mine.length || area === 'haengteuk' ? 'write' : 'items');   // 행특은 학생마다 따로 쓰는 글이라 ④부터 열어요
     const cur = mine.find(x => x.id === params.set) || null;
     const nVar = mine.reduce((n, x) => n + x.items.reduce((m, it) => m + it.vars.filter(v => String(v.text || '').trim()).length, 0), 0);
     root.appendChild(h('div.tabs.step-tabs', [['items', '1', '활동과 표현', mine.length ? `표현 ${nVar}` : ''], ['students', '2', '학생별 고르기', ''], ['result', '3', '완성 문장', ''], ['write', '4', '한 명씩 쓰기', '']].map(([k, n, l, c]) =>
@@ -250,7 +250,7 @@ V.write = function(root, params){
       h('button', { onclick: () => showPrompt() }, 'AI에게 보내는 내용')),
     h('div.paper-sec', h('div.paper-sec-h', h('b', 'AI에게 고쳐 달라고 하기')),
       h('div.ask-ai', refineIn, h('button.btn', { onclick: () => doRefine(refineIn.value) }, '고쳐 쓰기')),
-      h('div.chips.sm', ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로'].map(q => h('span.chip', { onclick: () => doRefine(q) }, q))),
+      h('div.chips.sm', (area === 'haengteuk' ? ['이 학생다운 느낌을 더 살려서', '더 담담하게', '칭찬을 줄이고 장면 위주로', '첫 문장을 다르게', '성장한 모습을 앞에', '조금 더 짧게'] : ['조금 더 짧게', '조금 더 구체적으로', '문장을 더 자연스럽게', '성장·변화를 더 드러나게', '평가어를 줄이고 행동 위주로']).map(q => h('span.chip', { onclick: () => doRefine(q) }, q))),
       fitRow),
     h('div.paper-sec', h('div.paper-sec-h', h('b', '자동 점검'), lintCount), lintBox),
     verify);
@@ -330,7 +330,7 @@ V.write = function(root, params){
 
   function renderNotes(){
     clear(notesBox);
-    if(dr.notes) notesBox.appendChild(h('div.callout.warn', { style:{ margin:'0 16px 12px', fontSize:'13px' } }, h('span.ic', '!'), h('div', h('b', 'AI가 규칙 때문에 뺀 내용'), h('p', { style:{ whiteSpace:'pre-wrap' } }, dr.notes))));
+    if(dr.notes) notesBox.appendChild(h('div.callout.warn', { style:{ margin:'0 16px 12px', fontSize:'13px' } }, h('span.ic', '!'), h('div', h('b', area === 'haengteuk' ? 'AI가 빼거나 돌려 쓴 내용' : 'AI가 규칙 때문에 뺀 내용'), h('p', { style:{ whiteSpace:'pre-wrap' } }, dr.notes))));
   }
   function collect(){
     const lines = [];
@@ -356,7 +356,7 @@ V.write = function(root, params){
   }
   function hasInput(lines){ return lines.some(([k, v]) => String(v || '').trim() && !/^(과목|이 과목에서|기재 관점)/.test(k)); }
   function makePrompt(extra){
-    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials), current: dr.text });
+    return AI.buildPrompt({ area, subj: area === 'seteuk' ? subject : '', targetChars: +dr.target || 300, limitChars: ownLimitChars, lines: collect(), common, extra, refs: SGB.materialsText(dr.materials), current: dr.text, others: area === 'haengteuk' ? AI.htOthers(key) : null });
   }
   async function generate(){
     const lines = collect();
