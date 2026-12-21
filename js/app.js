@@ -160,7 +160,7 @@ function home(root){
       h('h3', a.name), h('p', a.who), h('span.go', '쓰러 가기')))))));
 
   // 3. 배정 흐름
-  const nOf = g => E.activitiesFor(g, d.settings.term).reduce((n, a) => n + a.sentences.length, 0);
+  const nOf = g => E.activitiesFor(g, 0).reduce((n, a) => n + a.sentences.length, 0);
   const st = [
     ['class', '우리 반 명렬표', 'NEIS 학생명렬표 PDF를 그대로 올려요.', d.students.length ? `${d.students.length}명` : '', () => SGB.go('class')],
     ['attendance', '월별 출결', '달마다 [월별 출결 현황] 엑셀을 올려요.', d.attendance.files.length ? `${d.attendance.records.length}건` : '', () => SGB.go('attendance')],

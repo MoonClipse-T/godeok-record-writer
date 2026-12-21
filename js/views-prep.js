@@ -9,9 +9,11 @@ function pageHead(crumb, title, lead){
   return h('header.ph', h('div.crumbs', crumb), h('h1', title), lead ? h('p.lead', lead) : null);
 }
 function termSeg(cur, onPick){
-  return h('div.seg', [1, 2].map(t => h('button' + (+cur === t ? '.on' : ''), { onclick: () => onPick(t) }, `${t}학기`)));
+  return h('div.seg', [[1, '1학기'], [2, '2학기'], ['all', '1·2학기 통합']].map(([t, l]) => h('button' + ((+cur || 'all') === t ? '.on' : ''), { type:'button', onclick: () => onPick(t) }, l)));
 }
-V.pageHead = pageHead; V.termSeg = termSeg;
+/* 주소의 term 값 → 1 · 2 · 0(통합). 없으면 지금 쓰는 학기 */
+const termFrom = v => v === 'all' ? 0 : +v || +S.d.settings.term;
+V.pageHead = pageHead; V.termSeg = termSeg; V.termFrom = termFrom;
 
 /* ════════ 1. 우리 반 명렬표 ════════ */
 V.class = function(root){
@@ -199,7 +201,7 @@ function askMonth(fname){
 /* ════════ 3. 활동 예시문 ════════ */
 V.activities = function(root, params){
   const d = S.d;
-  const term = +(params.term || d.settings.term);
+  const term = termFrom(params.term);
   const g = params.embed === 'career' ? 'career' : 'jayul';
   const goTerm = t => SGB.go('write-' + g, { t:'acts', term: t });
   const AREA_LIST = g === 'career' ? [['진로','yellow']] : [['자율','lavender'], ['자치','lavender']];
@@ -216,22 +218,22 @@ V.activities = function(root, params){
       if(read.length) previewSentences(read, fail); else modal('예시문을 읽지 못했어요', h('ul', fail.map(t => h('li', t))));
     }, true)));
 
-  const head = h('div.row', { style:{ margin:'28px 0 12px' } }, h('h2', { style:{ fontSize:'22px' } }, `${term}학기 활동`), h('span.spacer'),
+  const head = h('div.row', { style:{ margin:'28px 0 12px' } }, h('h2', { style:{ fontSize:'22px' } }, term ? `${term}학기 활동` : '1·2학기 활동'), h('span.spacer'),
     termSeg(term, goTerm),
-    h('button.btn.sm', { onclick: () => editActivity(null, term, AREA_LIST[0][0]) }, '+ 활동 추가'));
+    h('button.btn.sm', { onclick: () => editActivity(null, term || +d.settings.term, AREA_LIST[0][0]) }, '+ 활동 추가'));
   root.appendChild(head);
   root.appendChild(h('p', { style:{ margin:'-4px 0 16px', color:'var(--steel)', fontSize:'14px' } },
     `${d.settings.grade}학년에 해당하는 활동만 보여요. 교시가 틀리면 [고치기]로 바로잡아 주세요 — 출결 대조의 기준이에요.`));
 
   for(const [area, tint] of AREA_LIST){
-    const acts = d.activities.filter(a => a.area === area && termOf(a.date) === term && (!a.grades || !a.grades.length || a.grades.includes(+d.settings.grade)))
+    const acts = d.activities.filter(a => a.area === area && (!term || termOf(a.date) === term) && (!a.grades || !a.grades.length || a.grades.includes(+d.settings.grade)))
       .sort((a, b) => a.date.localeCompare(b.date) || (a.periods[0]||0) - (b.periods[0]||0));
     const withS = acts.filter(a => a.sentences.length).length;
     root.appendChild(h('h3', { style:{ margin:'22px 0 10px', display:'flex', gap:'8px', alignItems:'center' } }, h('span.tag.' + tint, area + '활동'), h('span', { style:{ fontSize:'13px', color:'var(--steel)', fontWeight:'400' } }, `${acts.length}개 중 예시문 있는 활동 ${withS}개`)));
-    if(!acts.length) root.appendChild(h('p.muted', { style:{ color:'var(--stone)', fontSize:'14px' } }, '이 학기에 등록된 활동이 없어요.'));
+    if(!acts.length) root.appendChild(h('p.muted', { style:{ color:'var(--stone)', fontSize:'14px' } }, term ? '이 학기에 등록된 활동이 없어요.' : '등록된 활동이 없어요.'));
     for(const a of acts) root.appendChild(actCard(a));
   }
-  root.appendChild(h('div.row.end', { style:{ marginTop:'20px' } }, h('button.btn.primary', { onclick: () => SGB.go('write-' + g, { t:'assign', term }) }, '다음: ② 문장 배정 →')));
+  root.appendChild(h('div.row.end', { style:{ marginTop:'20px' } }, h('button.btn.primary', { onclick: () => SGB.go('write-' + g, { t:'assign', term: term || 'all' }) }, '다음: ② 문장 배정 →')));
 
   function actCard(a){
     const open = a.sentences.length > 0;
@@ -370,7 +372,7 @@ function editActivity(a, term, defArea){
 V.assign = function(root, params){
   const d = S.d;
   const group = (params.embed || params.g) === 'career' ? 'career' : 'jayul';
-  const term = +(params.term || d.settings.term);
+  const term = termFrom(params.term);
   const go = (g, t) => SGB.go('write-' + g, { t:'assign', term: t });
   root.appendChild(h('p.tab-lead', '학생마다 한 학기 활동 전체에서 정한 개수만큼 활동을 골라, 활동마다 예시문을 하나씩 넣어요. 그 시간에 없었던 활동은 고르지 않고, 학생끼리 같은 내용이 되지 않도록 골고루 섞어요. 칸을 눌러 꼭 넣을 활동·뺄 활동을 직접 정할 수도 있어요.'));
 
@@ -379,21 +381,27 @@ V.assign = function(root, params){
 
   const limit = window.LIMITS[group].chars * 3;
   const over = R.rows.filter(r => r.bytes > limit).length;
+  const overYear = term ? E.assign(group, 0).rows.filter(r => r.bytes > limit).length : 0;
   const checks = R.rows.reduce((n, r) => n + r.checks, 0);
   const outs = R.rows.reduce((n, r) => n + Object.values(r.cells).filter(c => c.state === 'out').length, 0);
 
   root.appendChild(h('div.row', { style:{ marginBottom:'16px' } },
     termSeg(term, t => go(group, t)),
-    h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, '학생당 예시문'),
-    nPick(group, R.acts.length),
+    h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, term ? '학생당 예시문' : '학기마다 학생당 예시문'),
+    nPick(group, term ? R.acts.length : 0),
     h('span.spacer'),
     h('button.btn.sm', { onclick: () => { d.settings.seed = (+d.settings.seed || 1) + 1; S.save(); V.rerender(); toast('예시문 배정을 다시 섞었어요'); } }, '↻ 다시 섞기'),
     h('button.btn.sm.dark', { onclick: () => exportCsv(R, group, term) }, '엑셀용 내려받기')));
 
   // 요약
   root.appendChild(h('div.grid.g5', { style:{ marginBottom:'16px' } },
-    stat(R.acts.length, '예시문 있는 활동'), stat(`${E.defaultPickN(group)}개`, '학생당 예시문'), stat(outs, '출결로 뺀 칸'),
+    stat(R.acts.length, '예시문 있는 활동'), stat(term ? `${E.defaultPickN(group)}개` : `${E.defaultPickN(group)}개씩`, term ? '학생당 예시문' : '학기마다 학생당'), stat(outs, '출결로 뺀 칸'),
     stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '1,500 Byte 초과 학생', over ? 'var(--err)' : null)));
+
+  // 특기사항은 학년 단위 500자라, 두 학기를 합쳤을 때 넘는지도 알려 줘요
+  if(overYear) root.appendChild(h('div.callout.warn', h('span.ic', '!'), h('div',
+    h('p', h('b', `1·2학기를 합치면 ${overYear}명이 1,500 Byte를 넘어요`)),
+    h('p', '특기사항은 학년 단위로 500자예요. ', h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); go(group, 'all'); } }, '1·2학기 통합으로 보기 →')))));
 
   // 출결 달 확인
   const missing = R.months.filter(m => !m.have);
@@ -403,7 +411,7 @@ V.assign = function(root, params){
       h('p', '이 달의 활동은 지금 모두 "참석"으로 계산돼 있어요. ', h('a', { href:'#attendance' }, '출결 올리기 →')))));
   }
   if(!R.acts.length){
-    root.appendChild(h('div.empty', h('b', '이 학기에 예시문이 있는 활동이 없어요'), h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); SGB.go('write-' + group, { t:'acts', term }); } }, '① 예시문 넣기 →')));
+    root.appendChild(h('div.empty', h('b', term ? '이 학기에 예시문이 있는 활동이 없어요' : '예시문이 있는 활동이 없어요'), h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); SGB.go('write-' + group, { t:'acts', term: term || 'all' }); } }, '① 예시문 넣기 →')));
     return;
   }
 
@@ -444,7 +452,7 @@ V.assign = function(root, params){
 
   // 결과
   const L = window.LIMITS[group].chars;
-  root.appendChild(h('div.row', { style:{ margin:'28px 0 10px' } }, h('h2', { style:{ fontSize:'22px' } }, '학생별 완성 문장'), h('span.spacer'),
+  root.appendChild(h('div.row', { style:{ margin:'28px 0 10px' } }, h('h2', { style:{ fontSize:'22px' } }, term ? '학생별 완성 문장' : '학생별 완성 문장 (1·2학기 통합)'), h('span.spacer'),
     h('label', { style:{ fontSize:'13.5px', display:'flex', gap:'6px', alignItems:'center' } },
       h('input', { type:'checkbox', checked: d.settings.ownFirst !== false, onchange: e => { d.settings.ownFirst = e.target.checked; S.save(); V.rerender(); } }), '개별 문장(임원·개인 특기사항)을 앞에')));
   root.appendChild(h('p', { style:{ margin:'0 0 12px', color:'var(--steel)', fontSize:'14px' } },
@@ -453,7 +461,7 @@ V.assign = function(root, params){
     h('tbody', R.rows.map(r => h('tr',
       h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
       h('td.txt', !Object.values(r.cells).some(c => c.state === 'in') && R.acts.length >= 3 ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', '모든 활동 불참 — 사유 입력 필요 (예: 장기결석으로 활동 내용이 없음.)'))
-        : r.parts.length < r.want && Object.values(r.cells).some(c => c.state === 'in') ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', `참석한 활동이 적어 예시문 ${r.parts.length}개만 넣었어요 (정한 수 ${r.want}개)`)) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, r.common] : h('span.muted', '(넣을 문장 없음)')),
+        : r.parts.length < r.want && Object.values(r.cells).some(c => c.state === 'in') ? h('div', { style:{ marginBottom:'4px' } }, h('span.tag.check', `참석한 활동이 적어 예시문 ${r.parts.length}개만 넣었어요 (정한 수 ${r.want}개)`)) : null, r.text ? [r.own ? h('span', { style:{ background:'var(--t-lavender)', borderRadius:'3px' } }, r.own) : null, r.own && r.common ? ' ' : null, term ? r.common : [1, 2].map(t => r.commons[t] ? [h('span.term-mark', `${t}학기`), r.commons[t] + ' '] : null)] : h('span.muted', '(넣을 문장 없음)')),
       h('td', { style:{ whiteSpace:'nowrap', fontSize:'12.5px', color: r.bytes > L * 3 ? 'var(--err)' : 'var(--steel)' } }, `${r.bytes.toLocaleString()} / ${(L * 3).toLocaleString()} B`, h('br'), `약 ${Math.ceil(r.bytes / 3)}자`),
       h('td', h('button.btn.sm', { onclick: () => copyText(r.text) }, '복사'))))))));
   root.appendChild(h('div.callout', { style:{ marginTop:'16px' } }, h('span.ic', '※'), h('div',
@@ -484,6 +492,6 @@ function exportCsv(R, group, term){
   const q = s => '"' + String(s).replace(/"/g, '""') + '"';
   const lines = [['번호', '이름', '특기사항', 'Byte', '글자수(한글 환산)'].map(q).join(',')];
   for(const r of R.rows) lines.push([r.student.num, r.student.name, r.text, r.bytes, Math.ceil(r.bytes / 3)].map(q).join(','));
-  download(`${S.d.settings.grade}-${S.d.settings.cls}_${term}학기_${group === 'career' ? '진로' : '자율자치'}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+  download(`${S.d.settings.grade}-${S.d.settings.cls}_${term ? term + '학기' : '1·2학기 통합'}_${group === 'career' ? '진로' : '자율자치'}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
 })();

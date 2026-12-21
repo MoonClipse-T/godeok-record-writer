@@ -826,3 +826,6 @@ body.dragging-file .mat-box .mat-drop{color:var(--blue-link);font-weight:600}
 .xl-row details{font-size:13px;color:var(--slate)}
 .xl-row summary{cursor:pointer}
 .xl-row ol{margin:6px 0 0;padding-left:22px;line-height:1.6}
+/* 학기 표시 (복사되지 않게) */
+.term-mark{display:inline-block;margin-right:6px;padding:0 6px;border:1px solid var(--rule);font-size:11.5px;line-height:18px;color:var(--steel);vertical-align:1px;user-select:none}
+.mine-common p+p{margin-top:10px}

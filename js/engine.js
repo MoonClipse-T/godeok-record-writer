@@ -3,12 +3,12 @@
 'use strict';
 const { S, rng, termOf, fmtDate, periodLabel, neisBytes, endsNominal } = SGB;
 
-/* 학급에서 쓰는 활동 목록 (학기·학년 필터) */
+/* 학급에서 쓰는 활동 목록 (학기·학년 필터). term 0 = 1·2학기 모두 */
 function activitiesFor(group, term){
   const d = S.d, g = +d.settings.grade;
   const areas = group === 'career' ? ['진로'] : ['자율', '자치'];
   return d.activities
-    .filter(a => areas.includes(a.area) && termOf(a.date) === +term && (!a.grades || !a.grades.length || a.grades.includes(g)))
+    .filter(a => areas.includes(a.area) && (!+term || termOf(a.date) === +term) && (!a.grades || !a.grades.length || a.grades.includes(g)))
     .sort((a, b) => a.date.localeCompare(b.date) || ((a.periods[0]||0) - (b.periods[0]||0)));
 }
 
@@ -84,6 +84,7 @@ function defaultPickN(group){
    - 덜 쓰인 활동·덜 쓰인 예시문부터 고르고, 앞 학생과 같은 조합은 되도록 피해요.
    반환: { acts, rows:[{student, cells:{actId:{state, why, picks:[sent], chosen}}, text, bytes, want}], months, usage } */
 function assign(group, term){
+  if(!+term) return assignYear(group);
   const d = S.d;
   const students = d.students.slice().sort((a, b) => a.num - b.num);
   const pinnedIn = a => students.some(s => (d.overrides[s.num] || {})[a.id] === 'in');
@@ -177,6 +178,18 @@ function assign(group, term){
     return { m, have: covered.has(m), future };
   });
   return { acts, rows, months, usage };
+}
+/* 1·2학기 통합: 학기마다 배정한 결과를 학생별로 이어 붙여요 (특기사항은 학년 단위로 500자)
+   row.commons = { 1: 1학기 예시문, 2: 2학기 예시문 } */
+function assignYear(group){
+  const A = assign(group, 1), B = assign(group, 2);
+  const rows = A.rows.map((a, i) => {
+    const b = B.rows[i], own = a.own, common = SGB.joinSentences([a.common, b.common]);
+    const text = SGB.joinSentences(S.d.settings.ownFirst === false ? [common, own] : [own, common]);
+    return { student: a.student, cells: Object.assign({}, a.cells, b.cells), parts: a.parts.concat(b.parts), want: a.want + b.want,
+      commons: { 1: a.common, 2: b.common }, common, own, text, bytes: neisBytes(text), checks: a.checks + b.checks };
+  });
+  return { acts: A.acts.concat(B.acts), rows, months: A.months.concat(B.months), usage: Object.assign({}, A.usage, B.usage) };
 }
 /* 작성기에서 쓴 개별 문장 (임원 + 개인 특기사항) */
 function ownText(group, s){

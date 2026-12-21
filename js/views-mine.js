@@ -13,7 +13,8 @@ const countSentences = t => String(t || '').split(/(?<=[.!?。])\s+/).filter(x =
 
 /* 쓴 글 모으기 */
 const blank = () => ({ fields:{}, subj:{}, officer:[], checks:{}, text:'', notes:'' });
-function collect(){
+/* term: 0 = 1·2학기 통합(기본), 1 · 2 = 그 학기 예시문만 */
+function collect(term){
   const d = S.d, items = [];
   const commons = {};
   if(V.bankSync) V.bankSync();   // ② 학생별 고르기에서 만든 문장도 여기 모이게
@@ -21,16 +22,18 @@ function collect(){
   const ownFirst = d.settings.ownFirst !== false;
   for(const area of ['jayul', 'career']){
     let R = null;
-    try{ R = E.assign(area, d.settings.term); }catch(e){}
+    try{ R = E.assign(area, 0); }catch(e){}
     commons[area] = R;
     if(!R) continue;
     const bucket = d.drafts[area] || {};
     for(const row of R.rows){
       const key = String(row.student.num), dr = bucket[key];
       const own = dr ? String(dr.text || '') : '';
-      if(!own.trim() && !row.common) continue;
+      const parts = [1, 2].filter(t => (!term || t === term) && row.commons[t]).map(t => ({ t, text: row.commons[t] }));
+      const common = SGB.joinSentences(parts.map(x => x.text));
+      if(!own.trim() && !common) continue;
       items.push({ id: area + '§' + key, area, key, dr: dr || blank(), unsaved: !dr, sid: key, num: row.student.num, cls: '', name: row.student.name, subj: '',
-        lim: window.LIMITS[area].chars, common: row.common || '', ownFirst });
+        lim: window.LIMITS[area].chars, common, parts, ownFirst });
     }
   }
   for(const area of Object.keys(window.AREAS)){
@@ -64,7 +67,8 @@ const stopCount = it => E.lint(full(it), it.area, { limitChars: it.lim }).filter
 
 V.mine = function(root, params){
   const d = S.d;
-  const items = collect();
+  const term = params.tm === '1' || params.tm === '2' ? +params.tm : 0;
+  const items = collect(term);
   let area = params.a && (params.a === 'all' || window.AREAS[params.a]) ? params.a : 'all';
   let q = params.q || '';
   const grps = [...new Set(items.map(it => it.grp))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'ko', { numeric: true }));
@@ -92,6 +96,13 @@ V.mine = function(root, params){
   const count = a => items.filter(it => a === 'all' || it.area === a).length;
   root.appendChild(h('div.tabs', [['all', '전체']].concat(Object.values(window.AREAS).map(A => [A.key, A.name])).filter(([k]) => k === 'all' || count(k))
     .map(([k, l]) => h('button' + (k === area ? '.on' : ''), { onclick: () => { keep({ a: k }); V.rerender(true); } }, l, h('span.tab-n', String(count(k)))))));
+
+  // 자율·자치 / 진로: 학기 고르기 (특기사항은 학년 단위라 통합이 기본)
+  if(['all', 'jayul', 'career'].includes(area) && ['jayul', 'career'].some(a => E.activitiesFor(a, 0).some(x => x.sentences.length)))
+    root.appendChild(h('div.row', { style:{ gap:'8px', margin:'0 0 14px', alignItems:'center' } },
+      h('span.bank-cap', area === 'all' ? '자율·진로 예시문' : '예시문'),
+      V.termSeg(term, t => { keep({ tm: t === 'all' ? '' : String(t) }); V.rerender(true); }),
+      term ? h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, `${term}학기 예시문만 보여요. 분량 한도는 1·2학기를 합쳐 500자예요.`) : null));
 
   // 학생 묶음 고르기 (1학년 · 2학년처럼 묶음이 둘 이상일 때)
   if(grps.length > 1){
@@ -144,7 +155,7 @@ V.mine = function(root, params){
       h('div.mine-meta',
         h('b', who(it)),
         it.subj ? h('span.tag.sky', it.subj) : null,
-        it.common ? h('span.tag.gray', '예시문 배정') : null,
+        it.common ? h('span.tag.gray', it.parts.map(x => x.t + '학기').join('·') + ' 예시문') : null,
         h('span.spacer'),
         stop ? h('span.tag.stop', `입력 불가 ${stop}`) : null,
         h('span.mine-bytes' + (b > L ? '.over' : ''), `${b.toLocaleString()} / ${L.toLocaleString()} B`)),
@@ -199,8 +210,8 @@ V.mine = function(root, params){
       if(it.common){
         const cbox = h('div.mine-common',
           h('div.mine-common-h', h('b', '공통 예시문'), h('span', '② 문장 배정에서 넣은 문장이라 여기서는 고칠 수 없어요'), h('span.spacer'),
-            h('a', { href:'#write-' + it.area, onclick: e => { e.preventDefault(); SGB.go('write-' + it.area, { t:'assign' }); } }, '문장 배정 열기 →')),
-          h('p', highlight(it.common, q)));
+            h('a', { href:'#write-' + it.area, onclick: e => { e.preventDefault(); SGB.go('write-' + it.area, { t:'assign', term: term || 'all' }); } }, '문장 배정 열기 →')),
+          it.parts.map(x => h('p', h('span.term-mark', `${x.t}학기`), highlight(x.text, q))));
         const olab = h('div.mine-own-h', h('b', '개인 문장'), h('span', '임원·개인 특기사항 — 여기서 고치면 ③ 학생별 개인 문장에도 그대로 들어가요'));
         if(it.ownFirst) body.append(olab, ta, cbox); else body.append(cbox, olab, ta);
       }else body.appendChild(ta);
@@ -279,7 +290,7 @@ V.mine = function(root, params){
       h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글은 개인 문장과 공통 예시문으로 되어 있어요.'),
       h('ul.must',
         hasOwn ? h('li', h('b', '개인 문장만 지우기'), ' — 공통 예시문은 그대로 남아요.') : null,
-        h('li', h('b', '예시문도 넣지 않기'), ' — 이 학생의 예시문 수를 0개로 바꿔서 공통 예시문도 빠져요. 우리 반 명렬표에서 다시 바꿀 수 있어요.')),
+        h('li', h('b', '예시문도 넣지 않기'), ' — 이 학생의 예시문 수를 0개로 바꿔서 1학기와 2학기 공통 예시문이 모두 빠져요. 우리 반 명렬표에서 다시 바꿀 수 있어요.')),
       h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, '지운 뒤 화면 위쪽의 [되돌리기]로 바로 살릴 수 있어요.')), acts);
   }
 

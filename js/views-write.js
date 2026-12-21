@@ -35,11 +35,11 @@ V.write = function(root, params){
   const jk = area + '§' + key;
 
   // 공통 예시문 (자율·자치 / 진로)
-  let common = '', commonBytes = 0;
+  let common = '', commonBytes = 0, commons = {};
   if((area === 'jayul' || area === 'career') && student){
-    const R = E.assign(area, d.settings.term);
+    const R = E.assign(area, 0);          // 특기사항은 학년 단위라 1·2학기 예시문을 함께
     const row = R.rows.find(r => r.student.num === student.num);
-    if(row){ common = row.common; commonBytes = neisBytes(common); }
+    if(row){ common = row.common; commons = row.commons; commonBytes = neisBytes(common); }
   }
   const ownLimitChars = (area === 'jayul' || area === 'career') ? Math.max(0, LIM - Math.ceil(commonBytes / 3) - 1) : LIM;
 
@@ -50,7 +50,7 @@ V.write = function(root, params){
 
   /* 자율·자치 / 진로: ① 예시문 넣기 → ② 문장 배정 → ③ 학생별 개인 문장 */
   if(twoPart){
-    const hasActs = E.activitiesFor(area, +(params.term || d.settings.term)).some(a => a.sentences.length);
+    const hasActs = E.activitiesFor(area, 0).some(a => a.sentences.length);
     const tab = ['acts', 'assign', 'write'].includes(params.t) ? params.t : (hasActs ? 'write' : 'acts');
     root.appendChild(h('div.tabs.step-tabs', [['acts', '1', '예시문 넣기'], ['assign', '2', '문장 배정'], ['write', '3', '학생별 개인 문장']].map(([k, n, l]) =>
       h('button' + (k === tab ? '.on' : ''), { onclick: () => SGB.go('write-' + area, { t: k, s: student ? student.sid : '', term: params.term }) }, h('span.step-n', n), l))));
@@ -257,8 +257,8 @@ V.write = function(root, params){
   if(common){
     right.appendChild(h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
       h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', B(commonBytes))),
-      h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, common),
-      h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 확인 →')));
+      h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, [1, 2].map(t => commons[t] ? [h('span.term-mark', `${t}학기`), commons[t] + ' '] : null)),
+      h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign', term:'all' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 확인 →')));
   }else if((area === 'jayul' || area === 'career') && student){
     right.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginTop:'10px' } }, '배정된 공통 예시문이 없어요. ', h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'acts' }); } }, '① 예시문 넣기 →')));
   }
