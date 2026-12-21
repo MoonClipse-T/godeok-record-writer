@@ -64,23 +64,27 @@ function strayRecords(){
 }
 
 /* 학생 한 명에게 넣을 예시문 수 (한 학기 전체 활동 통틀어서)
-   학생별로 정한 값(s.per) → 없으면 반 기본값(settings.pickN) → 없으면 2 */
-function pickNFor(s, group){
+   학생별로 정한 값(s.per) → 없으면 그 학기의 반 기본값(pickN.jayul2) → 두 학기 공통 기본값(pickN.jayul) → 없으면 2 */
+function pickNFor(s, group, term){
   const v = s && s.per && s.per[group];
-  if(v === 0 || v) return +v;
-  const n = (S.d.settings.pickN || {})[group];
+  return v === 0 || v ? +v : defaultPickN(group, term);
+}
+function defaultPickN(group, term){
+  const m = S.d.settings.pickN || {}, own = +term ? m[group + term] : undefined, n = own === 0 || own ? own : m[group];
   return n === 0 || n ? +n : 2;
 }
-function defaultPickN(group){
-  const n = (S.d.settings.pickN || {})[group];
-  return n === 0 || n ? +n : 2;
+/* 반 기본값 정하기. 학기를 주면 그 학기만 바뀌고, 다른 학기의 배정은 그대로예요 */
+function setPickN(group, term, v){
+  const m = S.d.settings.pickN = Object.assign({}, S.d.settings.pickN);
+  if(+term){ if(+term === 1) freeze(group, 2); m[group + term] = v; }
+  else{ m[group] = v; delete m[group + 1]; delete m[group + 2]; }
 }
 
 /* ── 배정 실행: 두 단계로 나눠서, 손으로 고친 것이 다른 칸·다른 학생을 흔들지 않게 해요
    [바탕] baseline: 학생마다 그 학기 활동 전체에서 N개를 골고루 골라요. 손으로 정한 것은 보지 않아요.
    - 그 시간에 없었던 활동(출결)은 고르지 않아요.
    - 참가자·임원 명단이 있는 활동은 명단에 있는 학생에게만, 정한 개수와 별도로 늘 넣어요.
-   - 이름이 같은 활동(성교육 3월·5월)은 한 학생에게 되도록 한 번만. 1학기에 넣은 활동·예시문은 2학기에 되도록 다시 고르지 않아요.
+   - 이름이 같은 활동(성교육 3월·5월)은 한 학생에게 되도록 한 번만. 다른 학기에 넣은 활동·예시문은 되도록 다시 고르지 않아요(priorOf).
    - 덜 쓰인 활동·덜 쓰인 예시문부터 고르고, 앞 학생과 같은 조합은 되도록 피해요.
    - ①에서 지운 활동·예시문도 자리를 지켜요(gone). 그래야 하나 지웠다고 모두의 배정이 다시 섞이지 않아요.
    [손질] assign: 바탕에서 뺀 칸(out)·지운 예시문은 빼기만 하고 다른 활동으로 채우지 않아요. 넣은 칸(in)은 더하고, 학생별 개수(counts)에 맞춰 줄이거나 늘려요. */
@@ -88,13 +92,26 @@ const twin = (a, b) => a.id !== b.id && SGB_IO.similar(a.name, b.name) >= 0.9;
 const seedOf = (group, term) => { const m = S.d.settings.seeds || {}; return +(m[group + term] || S.d.settings.seed) || 1; };
 /* 지운 것을 원래 자리에 되돌려 놓은 목록 (나중에 지운 것부터) */
 const revive = (list, gone, get) => { const out = list.slice(); for(const g of (gone || []).slice().reverse()) out.splice(Math.min(g.at, out.length), 0, get(g)); return out; };
+/* 되도록 겹치지 않게 할 다른 학기의 내용: 학생 번호 → { acts, texts }
+   [2학기만 무작위 배정]을 누르면 그때 1학기에 실제로 들어 있던 내용(직접 고른 것 포함)을 적어 두고 그것을 피해요.
+   누른 적이 없으면 2학기는 1학기의 자동 배정을 피해요. 적어 두기 때문에, 나중에 1학기 칸을 고쳐도 2학기가 저절로 바뀌지 않아요 */
+function priorOf(group, term){
+  const none = { acts: [], texts: [] }, snap = (S.d.prior || {})[group + term];
+  if(snap) return num => snap[num] || none;
+  if(+term !== 2) return () => none;
+  const first = baseline(group, 1);
+  return num => { const r = first.get(num); return r ? { acts: r.chosen, texts: r.parts } : none; };
+}
+const notePrior = (group, term, get) => { const m = {}; for(const s of S.d.students){ const p = get(s.num); m[s.num] = { acts: p.acts.map(a => ({ id: a.id, name: a.name })), texts: p.texts.slice() }; } (S.d.prior = S.d.prior || {})[group + term] = m; };
+/* 1학기를 바꿔도 2학기가 흔들리지 않게, 지금 피하고 있는 내용을 적어 두기 */
+function freeze(group, term){ if(!(S.d.prior || {})[group + term]) notePrior(group, term, priorOf(group, term)); }
 function baseline(group, term){
   const d = S.d;
   const students = d.students.slice().sort((a, b) => a.num - b.num);
   const acts = pickActs(revive(d.activities, d.goneActs, g => g.act), group, term)
     .map(a => a.gone && a.gone.length ? Object.assign({}, a, { sentences: revive(a.sentences, a.gone, g => g) }) : a)
     .filter(a => a.sentences.length && (!a.only || students.some(s => isTarget(s, a))));
-  const first = +term === 2 ? baseline(group, 1) : null;
+  const before = priorOf(group, term);
   const rand = rng(seedOf(group, term) * 7919 + (group === 'career' ? 13 : 0) + +term);
   const usage = {}, actUse = {};
   acts.forEach(a => { usage[a.id] = {}; actUse[a.id] = 0; a.sentences.forEach(x => usage[a.id][x.id] = 0); });
@@ -110,16 +127,16 @@ function baseline(group, term){
   };
   const rows = new Map();
   for(const s of students){
-    const free = [], must = [], prev = first && first.get(s.num);
-    const avoid = new Set(prev ? prev.parts : []), prior = prev ? prev.chosen : [];
+    const free = [], must = [], prior = before(s.num).acts;
+    const avoid = new Set(before(s.num).texts);
     for(const a of acts) if(autoState(group, s, a).state === 'in') (a.only ? must : free).push(a);
-    const need = Math.max(0, pickNFor(s, group));
+    const need = Math.max(0, pickNFor(s, group, term));
     // 덜 쓰인 활동부터, 같으면 무작위
     const order = free.map(a => ({ a, u: actUse[a.id] + rand() * 0.9 })).sort((x, y) => x.u - y.u).map(x => x.a);
     let pick = [];
     const again = a => prior.some(b => twin(a, b));
     for(const a of order) if(pick.length < need && !again(a) && !pick.some(b => twin(a, b))) pick.push(a);
-    for(const a of order) if(pick.length < need && !pick.includes(a) && !pick.some(b => twin(a, b))) pick.push(a);   // 남은 활동이 모자랄 때만 1학기와 같은 활동
+    for(const a of order) if(pick.length < need && !pick.includes(a) && !pick.some(b => twin(a, b))) pick.push(a);   // 남은 활동이 모자랄 때만 다른 학기와 같은 활동
     for(const a of order) if(pick.length < need && !pick.includes(a)) pick.push(a);
     if(pick.length && seen.has(comboKey(pick))){
       const keep = pick.slice(0, -1);
@@ -170,7 +187,7 @@ function assign(group, term){
   const students = d.students.slice().sort((a, b) => a.num - b.num);
   const acts = activitiesFor(group, term).filter(a => a.sentences.length && (!a.only || students.some(s => ovOf(s.num)[a.id] === 'in' || isTarget(s, a))));
   const byId = new Map(acts.map(a => [a.id, a]));
-  const base = baseline(group, term), first = term === 2 ? baseline(group, 1) : null, seed = seedOf(group, term);
+  const base = baseline(group, term), before = priorOf(group, term), seed = seedOf(group, term);
   const rows = students.map(s => {
     const row = { student: s, cells: {}, parts: [], items: [] }, B = base.get(s.num), ov = ovOf(s.num);
     for(const a of acts){
@@ -182,7 +199,7 @@ function assign(group, term){
     const more = acts.filter(a => !a.only && ov[a.id] === 'more'), pins = acts.filter(a => !a.only && ov[a.id] === 'in').concat(more);   // more = [+]로 늘린 자리
     const kept = B.pick.map(alive).filter(free);
     const gone = B.pick.filter(a => !alive(a) && !ov[a.id]).length;   // ①에서 지워서 비게 된 자리
-    const set = countOf(s.num, group, term), want = pickNFor(s, group), touched = acts.some(a => !a.only && ov[a.id]);
+    const set = countOf(s.num, group, term), want = pickNFor(s, group, term), touched = acts.some(a => !a.only && ov[a.id]);
     const target = set !== null ? set : Math.max(0, (touched ? want : Math.min(want, B.pick.length)) - gone);
     const need = Math.max(0, target - pins.length);
     const auto = kept.slice(0, need);
@@ -191,16 +208,16 @@ function assign(group, term){
       const rest = acts.filter(a => !a.only && row.cells[a.id].state === 'in' && free(a) && !auto.includes(a));
       const rank = a => { const i = B.order.findIndex(x => x.id === a.id); return (i < 0 ? 999 : i) + (B.pick.some(x => x.id === a.id) ? 500 : 0); };
       rest.sort((x, y) => rank(x) - rank(y));
-      const prior = first ? first.get(s.num).chosen : [], clash = a => pins.concat(auto).some(b => twin(a, b));
+      const prior = before(s.num).acts, clash = a => pins.concat(auto).some(b => twin(a, b));
       for(const ok of [a => !clash(a) && !prior.some(b => twin(a, b)), a => !clash(a), () => true])
         for(const a of rest) if(auto.length < need && !auto.includes(a) && ok(a)){ auto.push(a); row.ext.push(a); }
     }
     const must = acts.filter(a => a.only && (ov[a.id] === 'in' || !ov[a.id] && B.sent.has(a.id) && alive(a)));
     const chosen = new Set(must.concat(pins, auto));
-    const avoid = new Set((first ? first.get(s.num).parts : []).concat(B.parts));
+    const avoid = new Set(before(s.num).texts.concat(B.parts)), fix = (d.fixed || {})[s.num] || {};
     for(const a of acts){                         // 날짜 순서대로 넣어요
       if(!chosen.has(a)) continue;
-      let x = B.sent.has(a.id) && a.sentences.find(y => y.id === B.sent.get(a.id).id);
+      let x = fix[a.id] && a.sentences.find(y => y.id === fix[a.id]) || B.sent.has(a.id) && a.sentences.find(y => y.id === B.sent.get(a.id).id);
       if(!x){ const fresh = a.sentences.filter(y => !avoid.has(y.text)), pool = fresh.length ? fresh : a.sentences; x = pool.reduce((p, q) => mix(s.num, seed, q.id) > mix(s.num, seed, p.id) ? q : p); avoid.add(x.text); }
       const cell = row.cells[a.id];
       cell.chosen = true; cell.picks = [x];
@@ -260,7 +277,7 @@ function settle(row, group, term){
 function setCell(row, a, on){
   const num = row.student.num, t = termOf(a.date), g = groupOf(a), o = S.d.overrides[num] = S.d.overrides[num] || {};
   if(!a.only){ settle(row, g, t); setCount(num, g, t, row.n[t] + (on ? 1 : -1)); }
-  delete o[a.id]; o[a.id] = on ? 'in' : 'out';
+  delete o[a.id]; o[a.id] = on ? 'in' : 'out'; unfix(num, id => id === a.id);
 }
 /* 이 학생의 예시문 개수를 하나 늘리거나 줄이기. 줄일 때는 [+]로 늘린 것 → 자동으로 넣은 것 → 직접 넣은 것 차례로. 반환: 바뀌었는지 */
 function bump(group, row, term, by){
@@ -285,12 +302,14 @@ function clearRow(group, row, term){
   for(const t of terms(term)) setCount(num, group, t, 0);
   for(const x of row.items) if(terms(term).includes(x.term)){ if(x.act.only) o[x.act.id] = 'out'; else if(o[x.act.id] !== 'out') delete o[x.act.id]; }
 }
+function unfix(num, is){ const f = (S.d.fixed || {})[num]; if(f) for(const id of Object.keys(f)) if(is(id)) delete f[id]; }
 /* 손으로 정한 것(칸·개수)을 지우고 자동 배정으로. num이 없으면 반 전체 */
 function resetManual(group, term, num){
   const ids = new Set(activitiesFor(group, term).map(a => a.id));
   for(const s of S.d.students) if(num === undefined || s.num === num){
     const o = S.d.overrides[s.num] || {};
     for(const id of Object.keys(o)) if(ids.has(id)) delete o[id];
+    unfix(s.num, id => ids.has(id));
     for(const t of terms(term)) dropCount(s.num, group, t);
   }
 }
@@ -322,15 +341,33 @@ const removeSentence = (a, x) => removeFrom(a, [x]);
 const clearSentences = a => removeFrom(a, a.sentences.slice());
 const removeActivity = a => removeFrom(a, a.sentences, true);
 /* 지운 자리 표시 없애기: 새 예시문을 넣거나 다시 섞을 때 처음부터 고르게 */
-function forgetGone(group){
-  const d = S.d, mine = a => !group || groupOf(a) === group;
+function forgetGone(group, term){
+  const d = S.d, mine = a => (!group || groupOf(a) === group) && (!+term || termOf(a.date) === +term);
   d.goneActs = (d.goneActs || []).filter(g => !mine(g.act));
   d.activities.forEach(a => { if(mine(a)) delete a.gone; });
 }
-function reshuffle(group, term){
-  const st = S.d.settings; st.seeds = st.seeds || {};
-  for(const t of terms(term)) st.seeds[group + t] = seedOf(group, t) + 1;
-  forgetGone(group); dropMore(group, term);
+/* 고른 학기만 무작위로 새로 배정. 다른 학기는 건드리지 않고, 다른 학기에 지금 실제로 넣은 내용과 되도록 겹치지 않게 골라요.
+   term 0 = 1학기를 새로 고른 뒤 2학기를 이어서. keep = 직접 넣거나 뺀 칸(그 예시문까지)과 학생별 개수는 그대로 두기
+   반환: 활동이 모자라 다른 학기와 같은 활동·예시문이 들어간 학생 번호 */
+function randomize(group, term, keep){
+  if(!+term){ randomize(group, 1, keep); return randomize(group, 2, keep); }
+  const d = S.d, t = +term, other = 3 - t, st = d.settings;
+  if(t === 1) freeze(group, 2);
+  if(keep) for(const r of assign(group, t).rows) for(const x of r.items) if((d.overrides[r.student.num] || {})[x.act.id] === 'in'){
+    const f = d.fixed = d.fixed || {}, num = r.student.num;
+    (f[num] = f[num] || {})[x.act.id] = r.cells[x.act.id].picks[0].id;
+  }
+  const now = new Map(assign(group, other).rows.map(r => [r.student.num, { acts: r.items.map(x => x.act), texts: r.items.map(x => x.text) }]));
+  if(keep) dropMore(group, t); else resetManual(group, t);
+  notePrior(group, t, num => now.get(num) || { acts: [], texts: [] });
+  st.seeds = st.seeds || {}; st.seeds[group + t] = seedOf(group, t) + 1;
+  forgetGone(group, t);
+  return overlaps(group, t);
+}
+/* 두 학기에 같은 활동(이름이 거의 같은 활동)이나 같은 예시문이 들어간 학생 */
+function overlaps(group, term){
+  const A = assign(group, term).rows, B = assign(group, 3 - term).rows;
+  return A.filter((a, i) => a.items.some(x => B[i].items.some(y => x.text === y.text || twin(x.act, y.act)))).map(a => a.student.num);
 }
 /* [+]로 늘린 자리는 다시 고르게 (개수는 그대로) */
 function dropMore(group, term){
@@ -338,7 +375,7 @@ function dropMore(group, term){
   for(const o of Object.values(S.d.overrides)) for(const id of Object.keys(o)) if(o[id] === 'more' && ids.has(id)) delete o[id];
 }
 /* 학생당 개수를 새로 정할 때: 학생마다 따로 정한 개수 지우기 */
-function clearCounts(group){ S.d.students.forEach(s => { for(const t of [1, 2]) dropCount(s.num, group, t); }); dropMore(group, 0); }
+function clearCounts(group, term){ S.d.students.forEach(s => { for(const t of terms(term)) dropCount(s.num, group, t); }); dropMore(group, term); }
 /* 지워서 비게 된 자리만 다른 활동으로 채우기 */
 function fillGaps(group, term){ for(const t of terms(term)) for(const r of assign(group, t).rows) if(r.gap){
     setCount(r.student.num, group, t, r.n[t] + r.gap);
@@ -393,5 +430,5 @@ function lint(text, area, opts){
   return out;
 }
 
-window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, forgetGone, reshuffle, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
+window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, forgetGone, randomize, overlaps, setPickN, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
 })();

@@ -62,7 +62,7 @@ V.class = function(root){
   }
 
   // 학생 표
-  const perOf = g => E.defaultPickN(g);
+  const perOf = g => { const [a, b] = [1, 2].map(t => E.defaultPickN(g, t)); return a === b ? a + '개' : `1학기 ${a}개·2학기 ${b}개`; };
   const listCard = h('div.card', { style:{ marginTop:'16px' } },
     h('div.row', h('h2', `학생 ${d.students.length}명`), h('span.spacer'),
       d.students.length ? h('button.btn.sm.ghost', { onclick: () => {
@@ -75,7 +75,7 @@ V.class = function(root){
         setTimeout(() => inp.focus(), 30); } }, '+ 학생 추가') : null),
     h('p.sub', '학생당 예시문 수: 한 학기 활동 전체에서 몇 개를 골라 넣을지예요. 비워 두면 [문장 배정]에서 정한 기본값을 따라요. 0으로 두면 공통 예시문을 넣지 않아요(예: 장기 결석 학생).'),
     h('div.callout', h('span.ic', '①'), h('div',
-      h('p', h('b', `기본: 자율·자치 ${perOf('jayul')}개 · 진로 ${perOf('career')}개`), ' — 각 영역의 [② 문장 배정]에서 바꿀 수 있어요.'),
+      h('p', h('b', `기본: 자율·자치 ${perOf('jayul')} · 진로 ${perOf('career')}`), ' — 각 영역의 [② 문장 배정]에서 바꿀 수 있어요.'),
       h('p', { style:{ fontSize:'13px', color:'var(--slate)' } }, '창체 특기사항은 학년 단위 1,500 Byte(한글 500자)예요. 예시문 1개가 보통 270~330 Byte라서, 개인 문장까지 생각하면 2~3개가 알맞아요.')))
   );
   if(!d.students.length){
@@ -100,7 +100,7 @@ V.class = function(root){
   root.appendChild(nextBtn('#attendance', '다음: 출결 올리기'));
 
   function perInput(s, g){
-    return h('input.cell', { type:'number', min:0, max:10, placeholder:`기본 ${perOf(g)}`, value: (s.per[g] === 0 || s.per[g]) ? s.per[g] : '',
+    return h('input.cell', { type:'number', min:0, max:10, placeholder:`기본 ${perOf(g)}`, title:`기본 ${perOf(g)}`, value: (s.per[g] === 0 || s.per[g]) ? s.per[g] : '',
       onchange: e => { const v = e.target.value; if(v === '') delete s.per[g]; else s.per[g] = Math.max(0, Math.min(10, Math.round(+v))); E.dropCount(s.num, g, 1); E.dropCount(s.num, g, 2); S.save(); } });
   }
 };
@@ -270,7 +270,7 @@ V.activities = function(root, params){
       (() => { const ta = h('textarea', { rows: 3, placeholder:'예시문을 붙여넣으세요. 줄마다 1개씩 추가돼요.', style:{ marginTop:'8px' } });
         return [ta, h('div.row', { style:{ marginTop:'6px' } }, h('button.btn.sm.dark', { onclick: () => {
           const add = ta.value.split(/\r?\n/).map(x => x.trim()).filter(x => x.length > 5);
-          E.forgetGone(g);
+          E.forgetGone(g, termOf(a.date));
           add.forEach(t => { if(!a.sentences.some(x => x.text === t)) a.sentences.push({ id: uid('s'), text: t }); });
           S.save(); toast(`${add.length}개 추가했어요`); V.rerender(); } }, '예시문 추가'))]; })());
     const warn = a.only ? h('span.tag.check', { title: mineOf(a.only).map(p => p.name).join(', ') }, `해당 학생만 · 우리 반 ${mineOf(a.only).length}명`) : !a.periods.length ? h('span.tag.stop', '교시 미정') : null;
@@ -389,7 +389,7 @@ function editActivity(a, term, defArea){
       a.name = name.value.trim(); a.date = date.value; a.area = area.value;
       a.periods = P.filter(p => chosen.has(p)).map(p => /^\d$/.test(p) ? +p : p);
       a.grades = grades.value.split(/[,\s]+/).map(Number).filter(Boolean);
-      if(isNew){ E.forgetGone(a.area === '진로' ? 'career' : 'jayul'); d.activities.push(a); }
+      if(isNew){ E.forgetGone(a.area === '진로' ? 'career' : 'jayul', termOf(a.date)); d.activities.push(a); }
       S.save(); V.rerender();
     } }
   ].filter(Boolean));
@@ -416,16 +416,20 @@ V.assign = function(root, params){
   root.appendChild(h('div.row', { style:{ marginBottom:'16px' } },
     termSeg(term, t => go(group, t)),
     h('span', { style:{ fontSize:'13.5px', color:'var(--slate)' } }, term ? '학생당 예시문' : '학기마다 학생당 예시문'),
-    nPick(group, term ? R.acts.length : 0),
+    nPick(group, term, term ? R.acts.length : 0),
     h('span.spacer'),
-    h('button.btn.sm', { title:'직접 넣거나 뺀 칸과 학생별 개수는 그대로 두고 나머지를 다시 골라요', onclick: () => { E.reshuffle(group, term); S.save(); V.rerender(); toast('예시문 배정을 다시 섞었어요'); } }, '↻ 다시 섞기'),
     R.rows.some(r => r.manual) ? h('button.btn.sm', { onclick: backAll }, '자동 배정으로 되돌리기') : null,
     R.rows.some(r => r.items.length) ? h('button.btn.sm.danger', { onclick: clearAll }, '모든 학생 예시문 빼기') : null,
     h('button.btn.sm.dark', { onclick: () => exportCsv(R, group, term) }, '엑셀용 내려받기')));
 
+  // 무작위 배정: 누른 학기만
+  if(R.acts.length) root.appendChild(h('div.rand-row', h('b', '무작위 배정'),
+    h('div.rand-btns', (term ? [term] : [1, 2, 0]).map(t => h('button.btn.sm', { type:'button', onclick: () => randomize(t) }, t ? `↻ ${t}학기만` : '↻ 1·2학기 모두'))),
+    h('span', term ? `${term}학기만 새로 골라요. ${3 - term}학기는 그대로 두고, ${3 - term}학기에 넣은 내용과 겹치지 않게 골라요.` : '누른 학기만 새로 골라요. 다른 학기는 그대로 두고, 거기에 넣은 내용과 겹치지 않게 골라요.')));
+
   // 요약
   root.appendChild(h('div.grid.g5', { style:{ marginBottom:'16px' } },
-    stat(R.acts.length, '예시문 있는 활동'), stat(term ? `${E.defaultPickN(group)}개` : `${E.defaultPickN(group)}개씩`, term ? '학생당 예시문' : '학기마다 학생당'), stat(outs, '출결로 뺀 칸'),
+    stat(R.acts.length, '예시문 있는 활동'), stat(term ? `${E.defaultPickN(group, term)}개` : [1, 2].every(t => E.defaultPickN(group, t) === E.defaultPickN(group, 1)) ? `${E.defaultPickN(group, 1)}개씩` : [1, 2].map(t => E.defaultPickN(group, t)).join(' · ') + '개', term ? '학생당 예시문' : '학기마다 학생당'), stat(outs, '출결로 뺀 칸'),
     stat(checks, '확인 필요 칸', checks ? 'var(--warn)' : null), stat(over, '1,500 Byte 초과 학생', over ? 'var(--err)' : null)));
 
   // 특기사항은 학년 단위 500자라, 두 학기를 합쳤을 때 넘는지도 알려 줘요
@@ -512,6 +516,20 @@ V.assign = function(root, params){
       h('b', r.n[t]),
       h('button', { type:'button', 'aria-label': `${r.student.name} 예시문 하나 늘리기`, onclick: () => { const ok = E.bump(group, r, t, 1); if(!ok) E.setCount(r.student.num, group, t, r.n[t]); change(() => {}, ok ? '' : '이 학생에게 더 넣을 활동이 없어요'); } }, '+'))));
   }
+  /* t = 1 · 2 · 0(둘 다). 그 학기에 직접 정한 것이 있으면 어떻게 할지 물어요 */
+  function randomize(t){
+    const where = t ? `${t}학기` : '1·2학기', rows = (t ? [t] : [1, 2]).map(x => E.assign(group, x)).filter(x => x.acts.length);
+    if(!rows.length) return toast(`${where}에 예시문이 있는 활동이 없어요. ①에서 먼저 넣어 주세요`);
+    const hand = new Set(rows.flatMap(x => x.rows.filter(r => r.manual).map(r => r.student.num)));
+    const blank = rows.every(x => x.rows.every(r => r.manual && !r.items.length));      // 모두 빼 둔 상태면 물을 것이 없어요
+    const run = keep => { const same = E.randomize(group, t, keep); S.save(); V.rerender(true);
+      toast(`${where}${t ? '만' : '를'} 새로 배정했어요 · ` + (same.length ? `${same.length > 5 ? same.length + '명' : same.map(n => n + '번').join(', ')}은 활동이 모자라거나 직접 고른 칸이라 두 학기에 같은 활동이 있어요` : '두 학기에 겹치는 활동이 없어요')); };
+    if(!hand.size || blank) return run(false);
+    modal(`${where}${t ? '만' : ''} 무작위 배정`, h('div', h('p', { style:{ margin:'0 0 8px' } }, `${where}에 직접 넣거나 빼거나 개수를 바꾼 학생이 ${hand.size}명 있어요.`),
+      h('ul.must', h('li', h('b', '직접 정한 것은 두기'), ' — 직접 넣거나 뺀 칸과 학생별 개수는 그대로 두고 나머지만 새로 골라요. 0개로 비워 둔 학생은 빈 채로 남아요.'), h('li', h('b', '모두 새로 배정'), ` — 직접 정한 것까지 지우고 ${where} 전체를 새로 골라요.`)),
+      h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, `${t ? `${3 - t}학기는 바뀌지 않아요. ` : ''}되돌리려면 Ctrl+Z를 누르세요.`)),
+      [{ label:'취소' }, { label:'모두 새로 배정', run: () => run(false) }, { label:'직접 정한 것은 두기', primary: true, run: () => run(true) }]);
+  }
   async function clearAll(){
     const where = term ? `${term}학기` : '1·2학기';
     if(!(await confirmBox('모든 학생 예시문 빼기', `우리 반 ${R.rows.length}명에게 들어간 ${where} 예시문을 모두 뺄까요? ①에 넣은 예시문과 ③ 개인 문장은 그대로 남아요. 뺀 뒤에는 표의 칸이나 [+]로 필요한 것만 넣을 수 있어요.`, '모두 빼기'))) return;
@@ -531,22 +549,23 @@ V.itemList = function(group, row, o){
       h('span.nw', text.slice(cut), h('button.ex-x', { type:'button', title:`이 문장 빼기 (${x.act.name})`, 'aria-label':`${x.act.name} 예시문 빼기`, onclick: () => { E.setCell(row, x.act, false); S.save(); V.rerender(true); toast('이 학생에게서만 뺐어요 · 되돌리려면 Ctrl+Z'); } }, '✕')), ' ');
   });
 };
-/* 학생당 예시문 수: 1~4개 버튼 + 직접 입력 */
-function nPick(group, nActs){
-  const d = S.d, cur = E.defaultPickN(group);
+/* 학생당 예시문 수: 1~4개 버튼 + 직접 입력. 학기 화면에서는 그 학기만, 통합 화면에서는 두 학기 모두 */
+function nPick(group, term, nActs){
+  const d = S.d, per = (term ? [term] : [1, 2]).map(t => E.defaultPickN(group, t)), cur = per.every(n => n === per[0]) ? per[0] : null;
   const setN = v => {
     v = Math.max(0, Math.min(10, Math.round(+v))); if(isNaN(v)) return;
-    const own = d.students.filter(s => [1, 2].some(t => E.countOf(s.num, group, t) !== null)).length;
-    const run = all => { if(all) E.clearCounts(group); E.forgetGone(group); d.settings.pickN = Object.assign({}, d.settings.pickN, { [group]: v }); S.save(); V.rerender(true); };
+    const own = d.students.filter(s => (term ? [term] : [1, 2]).some(t => E.countOf(s.num, group, t) !== null)).length;
+    const run = all => { E.setPickN(group, term, v); if(all) E.clearCounts(group, term); E.forgetGone(group, term); S.save(); V.rerender(true); };
     if(!own) return run(false);
-    modal(`학생당 ${v}개로 바꾸기`, h('p', { style:{ margin:0, color:'var(--slate)' } }, `개수를 따로 바꾼 학생이 ${own}명 있어요. 이 학생들도 ${v}개로 바꿀까요? 직접 넣거나 뺀 칸은 그대로 둬요.`),
+    modal(`${term ? term + '학기 ' : ''}학생당 ${v}개로 바꾸기`, h('p', { style:{ margin:0, color:'var(--slate)' } }, `개수를 따로 바꾼 학생이 ${own}명 있어요. 이 학생들도 ${v}개로 바꿀까요? 직접 넣거나 뺀 칸은 그대로 둬요.`),
       [{ label:'취소', run: () => V.rerender(true) }, { label:'그 학생들은 그대로', run: () => run(false) }, { label:'모두 바꾸기', primary: true, run: () => run(true) }]);
   };
-  const inp = h('input.len-in', { type:'number', min:0, max:10, step:1, inputmode:'numeric', placeholder:'직접', 'aria-label':'학생당 예시문 수 직접 입력', value: [1, 2, 3, 4].includes(cur) ? '' : cur,
+  const inp = h('input.len-in', { type:'number', min:0, max:10, step:1, inputmode:'numeric', placeholder:'직접', 'aria-label':'학생당 예시문 수 직접 입력', value: cur === null || [1, 2, 3, 4].includes(cur) ? '' : cur,
     onchange: e => { if(e.target.value !== '') setN(e.target.value); } });
   return h('div.len-pick',
     h('div.seg', [1, 2, 3, 4].map(n => h('button' + (cur === n ? '.on' : ''), { type:'button', onclick: () => setN(n) }, n + '개'))),
     h('span.len-or', '또는'), inp, h('span.len-unit', '개'),
+    cur === null ? h('span.tag.gray', `지금은 1학기 ${per[0]}개 · 2학기 ${per[1]}개`) : null,
     nActs && cur > nActs ? h('span.tag.check', `활동이 ${nActs}개뿐이라 최대 ${nActs}개`) : null);
 }
 function short(n){ const o = n.replace(/^[12]\s*학기\s*/, ''); n = o.replace(/교육|예방|및|\s/g, ''); if(n.length < 2) n = o; return n.length > 6 ? n.slice(0, 6) + '…' : n; }
