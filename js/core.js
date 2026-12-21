@@ -447,8 +447,10 @@ function autoNum(area, list){
   for(const st of ((d.bank || {}).sets || [])) if(st.area === area) for(const g of st.groups || []) for(const x of g.students || []) known.push({ cls: String(x.cls === undefined ? '' : x.cls), num: +x.num, name: x.name });
   for(const [k, dr] of Object.entries((d.drafts || {})[area] || {})) if(dr && dr.who) known.push({ cls: String(dr.who.cls === undefined ? '' : dr.who.cls), num: +dr.who.num, name: dr.who.name });
   for(const x of list){
-    if(x.num) continue;
     const cls = String(x.cls);
+    // 동아리는 학년이 섞여서 반·번호가 같은 다른 학생이 있을 수 있어요. 그때는 임시 번호로 구분해요
+    if(x.num && area === 'club' && known.some(k => k.cls === cls && k.num === x.num && k.name && k.name !== x.name)) x.num = 0;
+    if(x.num){ known.push({ cls, num: x.num, name: x.name }); continue; }
     const mine = cls !== '' && cls === home ? d.students.filter(r => r.name === x.name) : [];
     const same = known.find(k => k.cls === cls && k.name === x.name);
     if(mine.length === 1) x.num = mine[0].num;
@@ -458,7 +460,12 @@ function autoNum(area, list){
   }
   return list;
 }
-function parsePeople(text, noNum){
+/* 반 명렬표를 쓰지 않고 학생을 따로 넣는 영역 (여러 반·학년 학생이 섞여요) */
+const ownRoster = area => area === 'seteuk' || area === 'club';
+/* 반 → 번호 오름차순. 번호 없는 학생은 그 반의 맨 뒤에 넣은 순서대로 */
+const byNum = (a, b) => (+a.cls || 0) - (+b.cls || 0) || (+a.num || 0) - (+b.num || 0);
+function parsePeople(text, noNum, seq){
+  // seq(숫자): 반 명렬표용. 이름만 적은 줄은 그다음 번호를 차례로 매겨요
   // noNum: "반 이름"만 적어도 됨 (번호는 autoNum이 채워요). 숫자 하나는 반으로 읽어요
   const list = [], bad = [];
   const ok = (cls, num) => (cls === '' || (cls >= 1 && cls <= 40)) && (num >= 1 && num <= 99 || noNum && num === 0);
@@ -466,7 +473,7 @@ function parsePeople(text, noNum){
   for(const raw of String(text || '').split(/\r?\n/)){
     const line = raw.replace(/\u00a0/g, ' ').trim();
     if(!line) continue;
-    if(!/\d/.test(line) && /(반|번호|이름|성명)/.test(line)) continue;      // 머리줄
+    if(line.split(/[\s,]+/).every(t => /^(학년|반|번호|번|이름|성명|학생명|순|순번|연번|학번|비고)?$/.test(t))) continue;      // 머리줄
     let m, r = null;
     const L = line.replace(/[,\t]+/g, ' ').replace(/\s+/g, ' ').trim();
     if((m = L.match(/^(?:\d\s*학년\s*)?(\d{1,2})\s*반\s*(\d{1,2})\s*번?\s+(.+)$/))) r = [+m[1], +m[2], m[3]];
@@ -476,9 +483,10 @@ function parsePeople(text, noNum){
     else if((m = L.match(/^\d(\d)(\d{2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];
     else if((m = L.match(/^\d\s+(\d{1,2})\s+(\d{1,2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];   // 학년 반 번호 이름
     else if((m = L.match(/^(\d{1,2})\s+(\d{1,2})\s+(\D.*)$/))) r = [+m[1], +m[2], m[3]];
-    else if(noNum && (m = L.match(/^(\d{1,2})\s*반?\s+(\D.*)$/))) r = [+m[1], 0, m[2]];             // 반 이름
+    else if(noNum && (m = L.match(/^(?:\d\s*학년\s*)?(?:(\d{1,2})\s*반\s*|(\d{1,2})\s+)(\D.*)$/))) r = [+(m[1] || m[2]), 0, m[3]];   // 반 이름
     else if(noNum && (m = L.match(/^(\D+?)\s+(\d{1,2})\s*반?$/))) r = [+m[2], 0, m[1]];             // 이름 반
     else if(noNum && !/\d/.test(L)) r = ['', 0, L];                                                  // 이름만
+    else if(seq !== undefined && !/\d/.test(L)) r = ['', Math.max(+seq || 0, ...list.map(x => x.num)) + 1, L];   // 이름만 → 다음 번호
     else if((m = L.match(/^(\d{1,2})\s*번?\s+(\D.*)$/))) r = ['', +m[1], m[2]];
     else if((m = L.match(/^(\D+?)\s+(\d{1,2})\s+(\d{1,2})$/))) r = [+m[2], +m[3], m[1]];        // 이름 반 번호
     const name = r ? nm(r[2]) : '';
@@ -494,7 +502,8 @@ function peopleBox(o){
   const prev = h('div.ppl-prev');
   let res = { list: [], bad: [] };
   const draw = () => {
-    res = parsePeople(ta.value, o.noNum);
+    res = parsePeople(ta.value, o.noNum, o.seq);
+    res.list = res.list.slice().sort(byNum);
     clear(prev);
     if(!ta.value.trim()) return;
     const hasCls = res.list.some(x => x.cls !== '');
@@ -511,5 +520,5 @@ function peopleBox(o){
 }
 
 window.SGB = { S, KEYSTORE, h, add, $, $$, clear, highlight, neisBytes, limitBytes, normDate, fmtDate, termOf,
-  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, materialsBox, materialsText, rng, uid, endsNominal, lenPick, byteTxt, parsePeople, peopleBox, numTxt, autoNum, endDot, tidySentences, joinSentences };
+  parsePeriods, periodLabel, toast, modal, confirmBox, copyText, download, initDownloads, pickFile, dropZone, materialsBox, materialsText, rng, uid, endsNominal, lenPick, byteTxt, ownRoster, byNum, parsePeople, peopleBox, numTxt, autoNum, endDot, tidySentences, joinSentences };
 })();

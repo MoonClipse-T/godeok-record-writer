@@ -212,8 +212,9 @@ async function readForm(file){
     for(let r = hr + 2; r < R.length; r++){
       const row = R[r] || [];
       const name = String(row[mi] || '').trim(), num = +row[ni];
-      if(!name || !num || /^홍길동\d*$/.test(name)) continue;
-      const s = newStudent({ cls: ci >= 0 ? +row[ci] || '' : '', num, name });
+      const cls = ci >= 0 ? +row[ci] || '' : '';
+      if(!name || !num && (!cls || !/^[가-힣A-Za-z\s]{2,12}$/.test(name)) || /^홍길동\d*$/.test(name)) continue;   // 번호는 비어 있어도 돼요
+      const s = newStudent({ cls, num: num || 0, name });
       if(pre >= 0) s.pre = String(row[pre] || '').trim();
       if(post >= 0) s.post = String(row[post] || '').trim();
       cols.forEach((col, k) => {
@@ -252,13 +253,14 @@ function editSet(st, preset){
     h('label.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '묶음 이름'), h('span.ask', '한 수업·한 학기·한 동아리처럼 같은 활동을 한 학생들 단위')), name),
     EMB ? null : h('div.f', { style:{ marginBottom:'14px' } }, h('div.lab', h('b', '영역')), areaSeg),
     subjRow,
-    isNew && !(preset && preset.groups.length) && d.students.length && area !== 'seteuk' ? h('label', { style:{ display:'flex', gap:'8px', alignItems:'center', fontSize:'14px' } }, useRoster, `우리 반 명렬표 학생 ${d.students.length}명을 바로 넣기`) : null),
+    isNew && !(preset && preset.groups.length) && d.students.length && !SGB.ownRoster(area) ? h('label', { style:{ display:'flex', gap:'8px', alignItems:'center', fontSize:'14px' } }, useRoster, `우리 반 명렬표 학생 ${d.students.length}명을 바로 넣기`) : null),
   [{ label:'취소' }, { label: isNew ? '만들기' : '저장', primary: true, run: () => {
     const nm = name.value.trim();
     if(isNew){
       const ns = { id: uid('bset'), name: nm, area, subj: area === 'seteuk' ? subj : '', items: preset ? preset.items : [newItem()], groups: preset ? preset.groups : [] };
       if(!ns.items.length) ns.items = [newItem()];
-      if(!ns.groups.length && useRoster.checked && d.students.length && ns.area !== 'seteuk') ns.groups.push(rosterGroup());   // 교과 세특은 반 명렬표를 쓰지 않아요
+      if(ns.groups.length) SGB.autoNum(ns.area, ns.groups.flatMap(g => g.students));   // 번호 칸이 빈 학생
+      if(!ns.groups.length && useRoster.checked && d.students.length && !SGB.ownRoster(ns.area)) ns.groups.push(rosterGroup());   // 교과 세특·동아리는 반 명렬표를 쓰지 않아요
       sets().push(ns); S.save();
       go({ set: ns.id, t: preset && preset.groups.length ? 'students' : 'items' });
     }else{
@@ -612,16 +614,16 @@ V.bank = function(root, params){
       grp ? h('button.btn.sm', { onclick: () => addStudents(grp) }, '학생 더 넣기') : null,
       grp ? h('button.btn.ghost.sm', { onclick: () => groupMenu(grp) }, '묶음 이름·지우기') : null);
   }
-  const PEOPLE_HINT = '반과 이름만 적으면 돼요 (9 김○○ · 9반 김○○). 번호가 있는 명단(반 번호 이름, 학번 이름)을 그대로 붙여넣어도 읽어요.';
+  const PEOPLE_HINT = '반과 이름만 적으면 돼요 (9 김○○ · 9반 김○○). 번호가 있는 명단(반 번호 이름, 학번 이름)도 읽어요. 순서는 반·번호 오름차순으로 맞춰요.';
   function addGroup(){
     const box = SGB.peopleBox({ needCls: true, noNum: true });
-    const nm = h('input', { type:'text', placeholder:'비워 두면 반 이름으로 (예: 9·10반)' });
+    const nm = h('input', { type:'text', placeholder: st.area === 'club' ? '비워 두면 반 이름으로 (예: 1학년)' : '비워 두면 반 이름으로 (예: 9·10반)' });
     const d = S.d;
     modal('학생 묶음 추가', h('div',
-      d.students.length && st.area !== 'seteuk' ? h('div.callout', h('div', h('p', h('b', '우리 반 명렬표에서 가져오기 '), `${d.settings.grade}학년 ${d.settings.cls}반 ${d.students.length}명을 바로 넣어요.`))) : null,
+      d.students.length && !SGB.ownRoster(st.area) ? h('div.callout', h('div', h('p', h('b', '우리 반 명렬표에서 가져오기 '), `${d.settings.grade}학년 ${d.settings.cls}반 ${d.students.length}명을 바로 넣어요.`))) : null,
       h('label.f', { style:{ marginBottom:'12px' } }, h('div.lab', h('b', '묶음 이름')), nm),
       h('div.f', h('div.lab', h('b', '명단 붙여넣기'), h('span.ask', PEOPLE_HINT)), box.el)),
-      [d.students.length && st.area !== 'seteuk' ? { label:'명렬표에서 가져오기', run: () => { const g = rosterGroup(); st.groups.push(g); S.save(); nav({ t:'students', g: g.id }); } } : null,
+      [d.students.length && !SGB.ownRoster(st.area) ? { label:'명렬표에서 가져오기', run: () => { const g = rosterGroup(); st.groups.push(g); S.save(); nav({ t:'students', g: g.id }); } } : null,
        { spacer: true }, { label:'취소' },
        { label:'이 명단으로 만들기', primary: true, run: () => {
          const { list, bad } = box.get(); if(!list.length){ toast('반·이름을 찾지 못했어요. 아래 미리보기를 확인해 주세요'); return false; }
@@ -651,7 +653,7 @@ V.bank = function(root, params){
     root.appendChild(groupBar());
     if(!grp){
       root.appendChild(h('div.empty', h('b', '표현을 골라 줄 학생이 없어요'),
-        h('p', st.area === 'seteuk' ? '수업 듣는 학생 중 세특을 써 줄 학생 명단(반 번호 이름)을 붙여넣어 주세요.' : '우리 반 명렬표에서 가져오거나, 수업 듣는 학생 명단을 붙여넣어 주세요.'),
+        h('p', st.area === 'seteuk' ? '수업 듣는 학생 중 세특을 써 줄 학생을 "반 이름"으로 한 줄에 한 명씩 넣어 주세요. 번호는 없어도 돼요.' : st.area === 'club' ? '동아리 학생을 "반 이름"으로 한 줄에 한 명씩 넣어 주세요. 번호는 없어도 돼요.' : '우리 반 명렬표에서 가져오거나, 수업 듣는 학생 명단을 붙여넣어 주세요.'),
         h('button.btn.primary', { onclick: addGroup }, '+ 학생 묶음 추가')));
       return;
     }
@@ -720,10 +722,10 @@ V.bank = function(root, params){
     const rowsUpd = new Map();
     const tbody = h('tbody');
     const refreshAll = () => { const dm = dupMap(st, grp); for(const [id, fn] of rowsUpd) fn(dm); };
-    for(const s of grp.students){
+    grp.students.forEach((s, no) => {
       const len = h('td.len'), stat = h('td.stat');
       const tr = h('tr',
-        hasCls ? h('td.num', s.cls || '') : null, hasNum ? h('td.num', numTxt(s.num)) : null, h('td.nm', s.name),
+        h('td.num.seq', no + 1), hasCls ? h('td.num', s.cls || '') : null, hasNum ? h('td.num', numTxt(s.num)) : null, h('td.nm', s.name),
         items.map(it => {
           const p = (s.picks || {})[it.id] || {};
           const sel = h('select.pick', { 'aria-label': `${s.name} ${it.title || ''} 표현` },
@@ -760,9 +762,9 @@ V.bank = function(root, params){
       };
       rowsUpd.set(s.id, upd); upd(dups);
       tbody.appendChild(tr);
-    }
+    });
     root.appendChild(h('div.tbl-wrap.bank-wrap', h('table.tbl.bank-grid',
-      h('thead', h('tr', hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'),
+      h('thead', h('tr', h('th', '순'), hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'),
         items.map(it => h('th.c.th-pick', { title: `${it.title || '활동'} — 누르면 이 활동을 넣을 학생을 한꺼번에 골라요`, tabindex: 0, role:'button', onclick: () => colPick(it), onkeydown: e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); colPick(it); } } }, h('span.th-no', String(st.items.indexOf(it) + 1)), h('span.th-t', it.title || '활동'), h('span.th-n', nIn(it)))),
         h('th', '개인 문장'), h('th', { title:`NEIS 한도 ${B(LIM * 3)}` }, 'Byte'), h('th', ''))),
       tbody)));
@@ -921,15 +923,15 @@ V.bank = function(root, params){
       h('button.btn.sm', { onclick: () => exportCsv(rows) }, '엑셀용 내려받기'),
       h('span.spacer'),
       h('span.bank-legend', h('mark.own', '개인 문장'), ' = 앞·뒤 개인 문장과 추가기록')));
-    const hasCls = rows.some(r => r.s.cls !== '' && r.s.cls != null);
+    const hasCls = rows.some(r => r.s.cls !== '' && r.s.cls != null), hasNum = rows.some(r => numTxt(r.s.num));
     root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl.result-tbl',
-      h('thead', h('tr', hasCls ? h('th', '반') : null, h('th', '번호'), h('th', '이름'), h('th', '완성 문장'), h('th', '분량'), h('th', '④'), h('th', ''))),
-      h('tbody', rows.map(r => {
+      h('thead', h('tr', h('th', '순'), hasCls ? h('th', '반') : null, hasNum ? h('th', '번호') : null, h('th', '이름'), h('th', '완성 문장'), h('th', '분량'), h('th', '④'), h('th', ''))),
+      h('tbody', rows.map((r, no) => {
         const ps = parts(st, r.s);
         const same = dm.get(r.s.id);
         const ls = r.t ? E.lint(r.t, st.area, { limitChars: LIM }).filter(x => x.level === 'stop') : [];
         return h('tr' + (same ? '.dup' : ''),
-          hasCls ? h('td.num', r.s.cls) : null, h('td.num', numTxt(r.s.num)), h('td.nm', r.s.name),
+          h('td.num.seq', no + 1), hasCls ? h('td.num', r.s.cls) : null, hasNum ? h('td.num', numTxt(r.s.num)) : null, h('td.nm', r.s.name),
           h('td.txt', ps.length ? ps.map((x, i) => [i ? ' ' : null, x.own ? h('mark.own', x.t) : h('span', x.t)]) : h('span.muted', '(아직 고른 표현이 없어요)'),
             r.full !== r.t && r.t ? h('div.res-flags', h('span.tag.gray', { title: r.full }, '다른 묶음 문장과 이어져 ④에 들어가요')) : null,
             same || ls.length ? h('div.res-flags', same ? h('span.tag.stop', same.map(whoName).join(', ') + '과 같음') : null, ls.map(x => h('span.tag.stop', { title: x.why }, '입력 불가 · ' + x.hit))) : null),
@@ -962,8 +964,8 @@ V.bank = function(root, params){
   }
   function exportCsv(rows){
     const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-    const lines = [['반', '번호', '이름', '문장', 'Byte', '글자수(한글 환산)'].map(q).join(',')];
-    for(const r of rows) lines.push([r.s.cls, numTxt(r.s.num), r.s.name, r.t, r.b, Math.ceil(r.b / 3)].map(q).join(','));
+    const lines = [['순', '반', '번호', '이름', '문장', 'Byte', '글자수(한글 환산)'].map(q).join(',')];
+    for(const [i, r] of rows.entries()) lines.push([i + 1, r.s.cls, numTxt(r.s.num), r.s.name, r.t, r.b, Math.ceil(r.b / 3)].map(q).join(','));
     download(`문장은행_${setLabel(st).replace(/[\\/:*?"<>|\s]+/g, '_')}_${grp.name.replace(/[\\/:*?"<>|\s]+/g, '_')}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   }
 };
@@ -1005,6 +1007,8 @@ function bankTexts(){
 }
 V.bankSync = function(){
   const d = S.d; let n = 0;
+  // 학생은 늘 반·번호 오름차순으로
+  for(const st of sets()) for(const g of st.groups || []) if((g.students || []).some((s, i, L) => i && SGB.byNum(L[i - 1], s) > 0)){ g.students.sort(SGB.byNum); n++; }
   for(const e of bankTexts().values()){
     const b = d.drafts[e.area] = d.drafts[e.area] || {};
     let dr = b[e.key];
@@ -1032,7 +1036,7 @@ V.bankFor = function(area, sid, subj){
   }
   return out;
 };
-/* ④ 학생 목록에 넣을 ② 학생. all이면 우리 반 명렬표와 겹치는 학생도 (교과 세특은 명렬표를 쓰지 않아서) */
+/* ④ 학생 목록에 넣을 ② 학생. all이면 우리 반 명렬표와 겹치는 학생도 (교과 세특·동아리는 명렬표를 쓰지 않아서) */
 V.bankPeople = function(area, subj, all){
   const out = new Map();
   for(const st of sets()){

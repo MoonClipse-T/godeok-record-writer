@@ -80,7 +80,7 @@ function defaultPickN(group){
    - 그 시간에 없었던 활동(출결)은 고르지 않아요.
    - 칸을 눌러 '넣음'으로 정한 활동은 꼭 넣고, '뺌'으로 정한 활동은 넣지 않아요.
    - 참가자·임원 명단이 있는 활동은 명단에 있는 학생에게만, 정한 개수와 별도로 늘 넣어요.
-   - 이름이 같은 활동(성교육 3월·5월)은 한 학생에게 되도록 한 번만, 1학기에 넣은 예시문은 2학기에 다시 쓰지 않아요.
+   - 이름이 같은 활동(성교육 3월·5월)은 한 학생에게 되도록 한 번만. 1학기에 넣은 활동·예시문은 2학기에 되도록 다시 고르지 않아요.
    - 덜 쓰인 활동·덜 쓰인 예시문부터 고르고, 앞 학생과 같은 조합은 되도록 피해요.
    반환: { acts, rows:[{student, cells:{actId:{state, why, picks:[sent], chosen}}, text, bytes, want}], months, usage } */
 function assign(group, term){
@@ -89,7 +89,9 @@ function assign(group, term){
   const students = d.students.slice().sort((a, b) => a.num - b.num);
   const pinnedIn = a => students.some(s => (d.overrides[s.num] || {})[a.id] === 'in');
   const acts = activitiesFor(group, term).filter(a => a.sentences.length && (!a.only || pinnedIn(a) || students.some(s => isTarget(s, a))));
-  const before = +term === 2 ? new Map(assign(group, 1).rows.map(r => [r.student.num, new Set(r.parts)])) : new Map();
+  const first = +term === 2 ? assign(group, 1) : null;
+  const before = new Map(first ? first.rows.map(r => [r.student.num, new Set(r.parts)]) : []);
+  const had = new Map(first ? first.rows.map(r => [r.student.num, first.acts.filter(a => r.cells[a.id].chosen)]) : []);   // 1학기에 넣은 활동
   const twin = (a, b) => a !== b && SGB_IO.similar(a.name, b.name) >= 0.9;
   const rand = rng((+d.settings.seed || 1) * 7919 + (group === 'career' ? 13 : 0) + +term);
   const usage = {}, actUse = {};
@@ -124,12 +126,14 @@ function assign(group, term){
     // 덜 쓰인 활동부터, 같으면 무작위
     const order = free.map(a => ({ a, u: actUse[a.id] + rand() * 0.9 })).sort((x, y) => x.u - y.u).map(x => x.a);
     let pick = [];
-    for(const a of order) if(pick.length < need && !pinned.concat(pick).some(b => twin(a, b))) pick.push(a);
+    const prior = had.get(s.num) || [], again = a => prior.some(b => twin(a, b));
+    for(const a of order) if(pick.length < need && !again(a) && !pinned.concat(pick).some(b => twin(a, b))) pick.push(a);
+    for(const a of order) if(pick.length < need && !pick.includes(a) && !pinned.concat(pick).some(b => twin(a, b))) pick.push(a);   // 남은 활동이 모자랄 때만 1학기와 같은 활동
     for(const a of order) if(pick.length < need && !pick.includes(a)) pick.push(a);
     if(pick.length && seen.has(comboKey(pinned.concat(pick)))){
       const keep = pick.slice(0, -1);
       for(const a of order){
-        if(pick.includes(a) || pinned.concat(keep).some(b => twin(a, b))) continue;
+        if(pick.includes(a) || again(a) || pinned.concat(keep).some(b => twin(a, b))) continue;
         const alt = keep.concat(a);
         if(!seen.has(comboKey(pinned.concat(alt)))){ pick = alt; break; }
       }

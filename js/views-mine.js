@@ -52,7 +52,7 @@ function collect(term){
     }
   }
   // 다른 반 학생이 섞여 있으면 우리 반 학생에게도 반을 붙여 보여요
-  if(items.some(it => it.cls)) items.forEach(it => { if(it.num !== null && !it.cls && d.settings.cls) it.cls = d.settings.cls; });
+  if(items.some(it => it.cls)) items.forEach(it => { if(it.num !== null && !it.cls && !it.sid.includes('-') && d.settings.cls) it.cls = d.settings.cls; });
   // ② 학생별 고르기의 학생 묶음(1학년·2학년 등)별로 나눠 볼 수 있게
   const gmap = V.bankGroupsOf ? V.bankGroupsOf() : new Map();
   items.forEach(it => { it.grp = gmap.get(it.id) || ''; });
@@ -239,7 +239,7 @@ V.mine = function(root, params){
     const label = `${who(it)} · ${window.AREAS[it.area].name}${it.subj ? ' · ' + it.subj : ''}`;
     const fromBank = !!(V.bankHas && V.bankHas(it.area, it.key));
     // 세특·동아리·행특에서 ②·④로 넣은 학생(세특은 우리 반 학생도)은 목록에서 통째로 뺄 수 있어요
-    const canDrop = it.num !== null && ['seteuk', 'club', 'haengteuk'].includes(it.area) && (it.area === 'seteuk' || it.sid.includes('-')) && !!V.bankRemovePerson;
+    const canDrop = it.num !== null && ['seteuk', 'club', 'haengteuk'].includes(it.area) && (SGB.ownRoster(it.area) || it.sid.includes('-')) && !!V.bankRemovePerson;
     const inG = canDrop && V.bankGroupCount ? V.bankGroupCount(it.area, it.subj, it.sid) : 0;
     modal('이 글 지우기', h('div',
       h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글을 지워요.'),

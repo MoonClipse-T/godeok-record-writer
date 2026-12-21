@@ -40,10 +40,10 @@ V.class = function(root){
         await applyRoster(list, files[0].name);
       }catch(e){ toast(e.message); }
     }),
-    h('details.src', { style:{ marginTop:'12px' } }, h('summary', '직접 붙여넣기 (한 줄에 "번호 이름" 또는 "반 번호 이름")'),
+    h('details.src', { style:{ marginTop:'12px' } }, h('summary', '직접 붙여넣기 (이름만 적어도 돼요)'),
       h('div', { style:{ padding:'0 14px 14px' } },
-        (() => { const box = SGB.peopleBox({ rows: 6, placeholder:'한 줄에 한 명씩\n예)\n1 김○○\n3 1 이○○ (반 번호 이름)\n10301 박○○ (학번)' });
-          return [box.el, h('div.row', { style:{ marginTop:'8px' } }, h('button.btn.sm.dark', { onclick: async () => {
+        (() => { const box = SGB.peopleBox({ rows: 6, seq: 0, placeholder:'한 줄에 한 명씩\n예)\n김○○\n이○○\n또는 번호와 함께: 3 박○○' });
+          return [h('p', { style:{ fontSize:'13px', color:'var(--slate)', margin:'0 0 8px' } }, '이름만 적으면 적은 순서대로 1번부터 번호를 매겨요. 출결은 번호와 이름으로 맞춰 보니, 빠진 번호가 있으면 그 학생부터 번호를 함께 적어 주세요 (예: 5 김○○).'), box.el, h('div.row', { style:{ marginTop:'8px' } }, h('button.btn.sm.dark', { onclick: async () => {
             const { list } = box.get(); if(!list.length) return toast('번호와 이름을 찾지 못했어요. 미리보기를 확인해 주세요');
             const other = [...new Set(list.map(s => s.cls).filter(c => c !== '' && c !== +d.settings.cls))];
             if(other.length && !(await confirmBox('다른 반 학생이 있어요', `${other.join('·')}반 학생이 섞여 있어요. 우리 반(${d.settings.cls}반) 명렬표에는 번호·이름만 들어가요. 다른 반 학생은 세특·동아리 화면의 [② 학생별 고르기]에 넣는 것이 좋아요. 그래도 넣을까요?`, '그대로 넣기'))) return;
@@ -57,7 +57,7 @@ V.class = function(root){
       if(!ok) return;
     }
     const old = new Map(d.students.map(s => [s.num + s.name, s]));
-    d.students = list.map(s => Object.assign({ per:{}, memo:'' }, old.get(s.num + s.name) || {}, s));
+    d.students = list.map(s => Object.assign({ per:{}, memo:'' }, old.get(s.num + s.name) || {}, s)).sort((a, b) => a.num - b.num);
     S.save(); toast(`${list.length}명을 불러왔어요 (${src})`); V.rerender();
   }
 
@@ -66,10 +66,10 @@ V.class = function(root){
   const listCard = h('div.card', { style:{ marginTop:'16px' } },
     h('div.row', h('h2', `학생 ${d.students.length}명`), h('span.spacer'),
       d.students.length ? h('button.btn.sm.ghost', { onclick: () => {
-        const inp = h('input', { type:'text', placeholder:'예: 27 홍길동' });
-        modal('학생 추가', h('label.f', h('div.lab', h('b', '번호와 이름')), inp), [{ label:'취소' }, { label:'추가', primary: true, run: () => {
-          const l = IO.rosterFromText(inp.value);
-          if(!l[0]){ toast('"번호 이름" 형식으로 적어 주세요'); return false; }
+        const inp = h('input', { type:'text', placeholder:'예: 홍길동 또는 27 홍길동' });
+        modal('학생 추가', h('label.f', h('div.lab', h('b', '이름'), h('span.ask', '번호를 안 적으면 맨 끝 번호 다음으로 넣어요')), inp), [{ label:'취소' }, { label:'추가', primary: true, run: () => {
+          const l = SGB.parsePeople(inp.value, false, Math.max(0, ...d.students.map(s => s.num))).list.map(x => ({ num: x.num, name: x.name }));
+          if(!l[0]){ toast('이름을 적어 주세요 (번호를 함께 적으려면 27 홍길동)'); return false; }
           if(d.students.some(s => s.num === l[0].num)){ toast('같은 번호가 이미 있어요'); return false; }
           d.students.push(Object.assign({ per:{}, memo:'' }, l[0])); d.students.sort((a,b)=>a.num-b.num); S.save(); V.rerender(); } }]);
         setTimeout(() => inp.focus(), 30); } }, '+ 학생 추가') : null),

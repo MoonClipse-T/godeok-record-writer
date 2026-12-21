@@ -19,6 +19,7 @@ V.write = function(root, params){
   const twoPart = area === 'jayul' || area === 'career';
   const bankArea = area === 'seteuk' || area === 'club' || area === 'haengteuk';
   if(bankArea && V.bankSync) V.bankSync();          // ②에서 고른 문장을 ④·내가 쓴 글로
+  const ownList = SGB.ownRoster(area);              // 교과 세특·동아리: 반 명렬표 대신 학생을 따로 넣어요
   const students = peopleFor(area, subject, bankArea);
   const multiCls = students.some(s => !s.home);
   const B = SGB.byteTxt;       // 분량은 NEIS처럼 Byte로
@@ -73,7 +74,7 @@ V.write = function(root, params){
 
   /* 학생 고르기 */
   const idx = student ? students.indexOf(student) : -1;
-  const opt = s => h('option', { value: s.sid, selected: s === student || undefined }, `${label(s)}${hasText(area, s, subject) ? ' ✓' : ''}`);
+  const opt = s => h('option', { value: s.sid, selected: s === student || undefined }, `${ownList ? students.indexOf(s) + 1 + '. ' : ''}${label(s)}${hasText(area, s, subject) ? ' ✓' : ''}`);
   const classes = [...new Set(students.map(s => String(s.cls)))];
   const bar = h('div.student-bar',
     h('b', { style:{ fontSize:'14px', color:'var(--ink)' } }, '학생'),
@@ -85,7 +86,7 @@ V.write = function(root, params){
     h('button.btn.sm', { disabled: idx <= 0 || undefined, onclick: () => nav({ s: students[idx - 1].sid }) }, '← 이전'),
     h('button.btn.sm', { disabled: idx < 0 || idx >= students.length - 1 || undefined, onclick: () => nav({ s: students[idx + 1].sid }) }, '다음 →'),
     h('button.btn.sm', { onclick: () => addPeople() }, '+ 학생 추가'),
-    student && bankArea && (area === 'seteuk' || !student.home) ? h('button.btn.ghost.sm', { onclick: () => removeStudent() }, '이 학생 빼기') : null,
+    student && bankArea && (ownList || !student.home) ? h('button.btn.ghost.sm', { onclick: () => removeStudent() }, '이 학생 빼기') : null,
     h('span.spacer'),
     h('span', { style:{ fontSize:'12.5px', color:'var(--steel)' } }, dr.at ? '저장됨 · ' + new Date(dr.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '입력하면 자동 저장돼요'));
   root.appendChild(bar);
@@ -103,25 +104,26 @@ V.write = function(root, params){
     nav({ s: next ? next.sid : '' });
   }
 
-  /* 학생 추가: 반 번호 이름(학번)으로 ④에 바로 넣기 */
+  /* 학생 추가: 반 이름(번호는 없어도 됨)으로 ④에 바로 넣기 */
   function addPeople(){
     const home = d.settings.cls === undefined || d.settings.cls === null ? '' : String(d.settings.cls);
-    const box = SGB.peopleBox({ rows: 5, placeholder: bankArea ? '한 줄에 한 명씩: 반 번호 이름 (학번도 돼요)\n예)\n9 4 김○○\n10904 이○○' : '한 줄에 한 명씩: 번호 이름\n예)\n4 김○○\n12 이○○' });
+    const box = SGB.peopleBox(bankArea ? { rows: 6, noNum: true, needCls: ownList } : { rows: 5, seq: Math.max(0, ...d.students.map(s => s.num)), placeholder:'한 줄에 한 명씩: 이름\n예)\n김○○\n또는 번호와 함께: 12 이○○' });
     const note = bankArea
-      ? `우리 반${home ? `(${home}반)` : ''} 학생은 번호와 이름만, 다른 반 학생은 반 번호 이름(또는 학번 이름)으로 적어 주세요. 엑셀에서 반·번호·이름 열을 그대로 복사해도 돼요.`
-      : `${A.name}은 우리 반 학생만 써요. 번호 이름으로 적으면 명렬표에도 함께 들어가요.`;
+      ? `${ownList ? '' : `우리 반${home ? `(${home}반)` : ''} 학생은 이름만, 다른 반 학생은 `}반과 이름만 적으면 돼요 (9 김○○ · 9반 김○○). 번호가 있는 명단이나 학번 이름을 그대로 붙여넣어도 읽어요. 순서는 반·번호 오름차순으로 맞춰요.`
+      : `${A.name}은 우리 반 학생만 써요. 이름만 적으면 맨 끝 번호 다음으로 번호를 매기고, 명렬표에도 함께 들어가요.`;
     modal('학생 추가', h('div', h('p', { style:{ margin:'0 0 10px', fontSize:'13.5px', color:'var(--slate)' } }, note), box.el), [{ label:'취소' }, { label:'추가', primary: true, run: () => {
       const list = box.get().list;
       if(!list.length){ toast('읽은 학생이 없어요. 한 줄에 한 명씩 적어 주세요'); return false; }
-      const isHome = x => x.cls === '' || String(x.cls) === home;
+      const isHome = x => x.cls === '' ? !ownList : String(x.cls) === home;
+      if(bankArea){ if(!ownList) list.forEach(x => { if(x.cls === '' && home) x.cls = +home; }); SGB.autoNum(area, list); }
       const added = [];
       let first = null, skip = 0, other = 0;
       for(const x of list){
-        if(area !== 'seteuk' && isHome(x) && d.students.some(s => s.num === x.num)){ skip++; if(!first) first = String(x.num); continue; }
+        if(!ownList && isHome(x) && d.students.some(s => s.num === x.num)){ skip++; if(!first) first = String(x.num); continue; }
         if(bankArea){
-          // 세특·동아리·행특: 명렬표는 그대로 두고 이 영역에만 학생을 올려요 (열쇠 "반-번호", 세특의 우리 반 학생은 번호)
-          const cls = x.cls === '' ? home : String(x.cls);
-          const mine = area === 'seteuk' && isHome(x) && d.students.find(s => s.num === x.num && (!x.name || s.name === x.name));
+          // 세특·동아리·행특: 명렬표는 그대로 두고 이 영역에만 학생을 올려요 (열쇠 "반-번호", 세특·동아리의 우리 반 학생은 번호)
+          const cls = String(x.cls);
+          const mine = ownList && isHome(x) && d.students.find(s => s.num === x.num && (!x.name || s.name === x.name));
           const sid = mine ? String(x.num) : `${cls || 0}-${x.num}`;
           const k = area === 'seteuk' ? `${sid}|${subject}` : sid;
           const who = { cls, num: x.num, name: x.name };
@@ -143,9 +145,9 @@ V.write = function(root, params){
     setTimeout(() => box.ta.focus(), 30);
   }
   if(!students.length) root.appendChild(h('div.callout.info', h('span.ic', 'ⓘ'), h('p',
-    area === 'seteuk' ? ['교과 세특은 우리 반 명렬표를 쓰지 않아요. 위의 [+ 학생 추가]나 [② 학생별 고르기]에 세특을 써 줄 학생(반 번호 이름)을 넣으면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
+    ownList ? [`${area === 'seteuk' ? '교과 세특은' : '동아리는'} 우리 반 명렬표를 쓰지 않아요. 위의 [+ 학생 추가]나 [② 학생별 고르기]에 ${area === 'seteuk' ? '세특을 써 줄' : '동아리'} 학생을 반과 이름으로 넣으면(번호는 없어도 돼요), 학생별로 저장하며 이어서 쓸 수 있어요. `,
       h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →')]
-    : bankArea ? ['[② 학생별 고르기]에 학생 명단(반 번호 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
+    : bankArea ? ['[② 학생별 고르기]에 학생 명단(반 이름)을 넣거나 우리 반 명렬표를 올리면, 학생별로 저장하며 이어서 쓸 수 있어요. ',
       h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'students', subj: subject || undefined }); } }, '② 학생 명단 넣기 →'), ' · ', h('a', { href:'#class' }, '명렬표 올리기 →')]
       : ['명렬표를 올리면 학생별로 저장하며 이어서 쓸 수 있어요. ', h('a', { href:'#class' }, '명렬표 올리기 →')])));
 
@@ -420,24 +422,25 @@ function hasText(area, s, subject){
   return !!(dr && dr.text && dr.text.trim());
 }
 
-/* ④ 학생 목록: 우리 반 명렬표 + (세특·동아리·행특) ②에 넣은 다른 반 학생 + ④에 글이 남아 있는 학생
+/* ④ 학생 목록: 우리 반 명렬표 + (행특) ②에 넣은 다른 반 학생 + ④에 글이 남아 있는 학생. 교과 세특·동아리는 명렬표 없이 따로 넣은 학생만
    sid: 우리 반은 번호("4"), 다른 반은 "반-번호"("9-4") — 저장 열쇠와 같아요 */
 function peopleFor(area, subject, bankArea){
   const d = S.d, home = d.settings.cls === undefined || d.settings.cls === null ? '' : d.settings.cls;
-  const seteuk = area === 'seteuk';
-  // 교과 세특은 반마다 몇 명만 써 주니까 우리 반 명렬표를 통째로 넣지 않아요
-  const list = seteuk ? [] : d.students.map(s => ({ sid: String(s.num), cls: home, num: s.num, name: s.name, home: true }));
+  const seteuk = area === 'seteuk', own = SGB.ownRoster(area);
+  // 교과 세특은 반마다 몇 명만, 동아리는 여러 반·학년이 섞여 있어서 우리 반 명렬표를 넣지 않아요
+  const wrote = x => String(x.text || x.notes || '').trim() || !seteuk && Object.values(x.fields || {}).some(v => Array.isArray(v) ? v.length : String(v || '').trim());
+  const list = own ? [] : d.students.map(s => ({ sid: String(s.num), cls: home, num: s.num, name: s.name, home: true }));
   const has = new Set(list.map(s => s.sid));
   const put = p => { if(!has.has(p.sid)){ has.add(p.sid); list.push(Object.assign({ home: false }, p)); } };
   if(bankArea){
-    (V.bankPeople ? V.bankPeople(area, subject, seteuk) : []).forEach(put);
+    (V.bankPeople ? V.bankPeople(area, subject, own) : []).forEach(put);
     for(const [k, x] of Object.entries(d.drafts[area] || {})){
       if(!x) continue;
       const [sid, sj] = seteuk ? k.split('|') : [k, ''];
       if(seteuk && sj !== subject) continue;
       if(x.who){ put({ sid, cls: x.who.cls, num: +x.who.num, name: x.who.name }); continue; }
-      // 세특: 우리 반 학생이라도 ④에서 추가했거나 글이 있는 학생만
-      if(seteuk && /^[0-9]+$/.test(sid) && (x.keep || String(x.text || '').trim())){
+      // 세특·동아리: 우리 반 학생이라도 ④에서 추가했거나 글이 있는 학생만
+      if(own && /^[0-9]+$/.test(sid) && (x.keep || wrote(x))){
         const r = d.students.find(s => s.num === +sid);
         put({ sid, cls: home, num: +sid, name: r ? r.name : '', home: true });
       }
