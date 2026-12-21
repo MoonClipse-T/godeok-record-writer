@@ -45,6 +45,15 @@ SGB.go = (route, params) => {
   if((location.hash.slice(1) || 'home') === route) render(false); else location.hash = '#' + route;
 };
 SGB.setParams = (params) => { const s = navStore() || {}; const h0 = s.h || 'home', p = Object.assign(s.params || {}, params); navStore({ h: h0, params: p, by: Object.assign(s.by || {}, { [h0]: p }) }); };
+/* 안에서 따로 스크롤되는 표의 위치: 화면을 다시 그려도 보던 줄에 그대로 있게 (표 머리글이 같은 것끼리 짝지음) */
+function innerScrolls(view){
+  const seen = {};
+  return $$('.tbl-wrap, .mine-body, .ppl-tbl', view).map(el => {
+    const th = el.querySelector('thead'), k = el.className + '|' + (th ? th.textContent : '');
+    seen[k] = (seen[k] || 0) + 1;
+    return { el, key: k + '|' + seen[k], top: el.scrollTop, left: el.scrollLeft };
+  });
+}
 function render(keepScroll){
   const { hh, route, sub, params } = parse();
   // 예전 주소: 활동 예시문 · 문장 배정은 이제 자율·자치 / 진로 화면 안의 탭
@@ -60,7 +69,7 @@ function render(keepScroll){
     return;
   }
   const view = $('#view');
-  const y = window.scrollY;
+  const y = window.scrollY, inner = keepScroll === true ? innerScrolls(view).filter(x => x.top || x.left) : [];
   clear(view);
   const isHome = !(route === 'write' || route === 'prefs' || (route !== 'home' && V[route]));
   const page = h('div.page' + (route === 'write' || route === 'mine' ? '.wide' : isHome ? '.home' : '') + (keepScroll === true ? '' : '.enter'));
@@ -77,6 +86,7 @@ function render(keepScroll){
   }
   $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.r === hh));
   $$('.shell-links a').forEach(a => a.classList.toggle('on', a.dataset.r === hh || (route === 'write' && a.dataset.r.startsWith('write-'))));
+  if(inner.length) for(const n of innerScrolls(view)){ const o = inner.find(x => x.key === n.key); if(o){ n.el.scrollTop = o.top; n.el.scrollLeft = o.left; } }
   window.scrollTo(0, keepScroll === true ? y : 0);
   $('#side').classList.remove('open');
   steps(); pill();
