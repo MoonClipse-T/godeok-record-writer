@@ -57,7 +57,10 @@ function siText(si){ // 후리가나(rPh) 제외
 }
 /* 반환: [{name, rows: string[][]}] — 병합 셀은 왼쪽 위 값으로 채움 */
 async function readXlsx(file){
-  const z = await unzip(await file.arrayBuffer());
+  let buf;
+  try{ buf = await file.arrayBuffer(); }
+  catch(e){ throw new Error('파일을 열 수 없어요. 이 파일이 엑셀에서 열려 있으면 엑셀을 닫고 다시 올려 주세요.'); }
+  const z = await unzip(buf);
   const sst = [];
   const ss = await z.text('xl/sharedStrings.xml');
   if(ss) for(const si of tags(xml(ss), 'si')) sst.push(siText(si));
@@ -513,28 +516,150 @@ function recKey(r){ return [r.date, r.num, r.name, r.type, r.periods.join(',')].
 
 /* ───────── 활동 예시문 파일 (부서별 자율·진로 특기사항 예시) ───────── */
 const DATE_RE = /\(?\s*(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\.?\s*\)?/;
-async function readSentenceFile(file){
-  const sheets = await readXlsx(file);
-  const blocks = []; let title = '';
-  for(const sh of sheets){
-    let cur = null;
-    sh.rows.forEach((r, ri) => {
-      const cells = r.map(x => String(x||'').trim());
-      const filled = cells.filter(Boolean);
-      if(!filled.length) return;
-      if(ri === 0 && filled.length === 1 && !DATE_RE.test(filled[0])){ title = title || filled[0]; return; }
-      const head = cells.find(c => DATE_RE.test(c) && c.length < 80);
-      if(head){
-        const m = head.match(DATE_RE);
-        const date = `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
-        const name = head.replace(DATE_RE, '').replace(/\s+/g, ' ').trim();
-        if(!cur || cur.head !== head){ cur = { head, name, date, sentences: [] }; blocks.push(cur); }
+const DATE_ALL = new RegExp(DATE_RE.source, 'g');
+const flat = s => String(s || '').replace(/\s+/g, '');
+const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
+/* 명사형 끝맺음(~함, ~임, ~가짐 …): 마지막 글자 받침이 ㅁ */
+function endsM(t){
+  const m = String(t).replace(/[\s.,'"’”)\]]+$/, '').slice(-1), c = m.charCodeAt(0) - 0xAC00;
+  return c >= 0 && c <= 11171 && [10, 16].includes(c % 28);
+}
+/* 교사에게 하는 안내말 (학생부 문장이 아님) */
+const isNote = t => /(주세요|하세요|시오|바랍니다|부탁드립니다|(확인|입력|수정|작성)\s*바람)[\s.!)]*$/.test(t) || /입력해\s*주세요|미참가자|미입력/.test(t) || /^[※*]/.test(t);
+function isSentence(t){
+  if(isNote(t)) return false;
+  const core = oneLine(t.replace(DATE_ALL, ' ')).replace(/[\s/.,]+$/, '');
+  if(core.length >= 20 && endsM(core)) return true;
+  return core.length >= 60;
+}
+/* '학교폭력 예방교육\n2026.07.22./\n2026.12.21.' → {name, dates[], notes[]} */
+function readLabel(raw){
+  const dates = [], notes = [];
+  // '(3학년은 2026.01.08.까지)' 같은 덧붙임은 활동 날짜가 아니라 안내
+  const raw0 = String(raw).replace(/\([^()]*까지[^()]*\)/g, x => { notes.push(oneLine(x.slice(1, -1))); return ' '; });
+  let t = raw0.replace(DATE_ALL, (x, y, m, d) => {
+    if(+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31){ const iso = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; if(!dates.includes(iso)) dates.push(iso); }
+    return ' ';
+  });
+  t = t.replace(/\(([^()]*입력[^()]*)\)/g, (x, n) => { notes.push(oneLine(n)); return ' '; });
+  t = t.replace(/\(\s*창체[^()]*\)/g, ' ').replace(/생기부\s*기재\s*(내용|문구|예시)?/g, ' ').replace(/^\s*20\d{2}(학년도)?\s+/, '');
+  t = oneLine(t).replace(/^[\s/,.]+|[\s/,.]+$/g, '');
+  return { name: t, dates: dates.sort(), notes };
+}
+/* 좁은 칸 때문에 줄이 나뉜 이름('고등\n학교\n입학\n안내')은 예시문에 적힌 띄어쓰기를 따라요 */
+function respell(name, sentences){
+  const re = new RegExp(Array.from(flat(name)).map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'));
+  const cnt = {};
+  for(const s of sentences){ const m = s.match(re); if(m) cnt[oneLine(m[0])] = (cnt[oneLine(m[0])] || 0) + 1; }
+  const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  return best ? best[0] : name;
+}
+const ID_RE = /^([1-3])(\d{2})(\d{2})$/;                     // 학번 21204 → 2학년 12반 4번
+const personName = t => /^[가-힣]{2,}(\s*\([^)]*\))?$/.test(oneLine(t)) ? oneLine(t).replace(/\s*\(.*$/, '') : '';
+const absentMark = t => /^\s*[xX×✕]/.test(String(t || ''));
+/* 한 줄에서 '학번 이름 (참여여부)' 짝 모두 꺼내기 */
+function idPeople(cells){
+  const out = [];
+  cells.forEach((c, i) => { const m = c.match(ID_RE), nm = m && personName(cells[i + 1] || ''); if(nm && !absentMark(cells[i + 2])) out.push({ g: +m[1], c: +m[2], n: +m[3], name: nm }); });
+  return out;
+}
+/* '○○ 명단' 탭: 학번-이름 표와, 반 × (학년 · 회장/부회장) 표 */
+function readRosterSheet(sh){
+  const people = []; let clsCol = -1, gradeAt = {}, roleAt = {};
+  for(const r of sh.rows){
+    const cells = r.map(oneLine), f = cells.map(flat);
+    const bi = f.indexOf('반');
+    if(bi >= 0 && bi !== clsCol){ clsCol = bi; gradeAt = {}; roleAt = {}; }
+    if(clsCol >= 0){
+      let head = false;
+      f.forEach((c, i) => { if(i <= clsCol) return; const g = c.match(/^([1-3])학년$/); if(g){ gradeAt[i] = +g[1]; head = true; } if(/^부?회장$/.test(c)){ roleAt[i] = c; head = true; } });
+      if(!head && /^\d{1,2}$/.test(f[clsCol] || '')) for(const k of Object.keys(roleAt)){
+        const nm = personName(cells[k] || '');
+        if(nm && gradeAt[k] && !absentMark(cells[+k + 1])) people.push({ g: gradeAt[k], c: +f[clsCol], name: nm, role: roleAt[k] });
       }
-      const sent = cells.filter(c => c !== head && c.length >= 15 && !DATE_RE.test(c.slice(0, 14)));
-      if(cur) for(const s of sent) if(!cur.sentences.includes(s)) cur.sentences.push(s);
-    });
+    }
+    people.push(...idPeople(cells));
   }
-  return { title, blocks: blocks.filter(b => b.sentences.length) };
+  const t = sh.name.match(/([12])\s*학기/);
+  return { sheet: sh.name, term: t ? +t[1] : 0, key: flat(sh.name).replace(/[·.]/g, ''), people };
+}
+/* 예시문 탭: 왼쪽 칸(활동명 + 날짜 여러 개, 병합) — 오른쪽 칸(예시문 한 줄씩).
+   답사·특강처럼 '제목(날짜) / 예시문 / 참가자 명단'이 위아래로 놓인 탭도 읽어요 */
+function readSentenceSheet(sh){
+  const blocks = []; let cur = null, section = '', roster = false;
+  const top = oneLine((sh.rows.find(r => r.some(Boolean)) || []).find(Boolean) || '');
+  const gm = (sh.name + ' ' + top).match(/([1-3])\s*학년(?!도)/);
+  const grade = gm && !/공통/.test(sh.name) ? +gm[1] : 0;
+  let people = 0;
+  const isSection = t => /^[가-하]\s*\.\s/.test(t) || /^[1-3]\s*학년$/.test(t) || /활동별\s*입력\s*내용/.test(t);
+  const open = raw => { cur = Object.assign({ raw, sheet: sh.name, grade, section, sentences: [], only: null }, readLabel(raw)); blocks.push(cur); roster = false; };
+  for(const r of sh.rows){
+    const cells = r.map(x => String(x || '').trim()), uniq = [];
+    cells.forEach(c => { if(c && !uniq.includes(c)) uniq.push(c); });
+    if(!uniq.length) continue;
+    if(uniq.length === 1 && /명단/.test(uniq[0]) && !isSentence(uniq[0])){ if(cur){ cur.only = cur.only || []; const m = uniq[0].match(/총\s*(\d+)\s*명/); if(m) cur.total = +m[1]; } roster = true; continue; }
+    const ids = idPeople(cells.map(oneLine));
+    if(roster || ids.length){ if(cur && ids.length) cur.only = (cur.only || []).concat(ids); continue; }
+    const sec = uniq.find(isSection); if(sec) section = oneLine(sec);
+    // 학생마다 다른 문장이 적힌 줄(학년·반·번호·이름 옆 문장)은 활동 예시문이 아니에요
+    if(uniq.some(isSentence) && uniq.some(c => /^[가-힣]{2,4}$/.test(c)) && cells.filter(c => /^\d{1,2}$/.test(c)).length >= 2){ people++; continue; }
+    const rest = uniq.filter(c => !isSection(c));
+    const body = rest.filter(c => isSentence(c) || isNote(c));
+    const labels = (body.length ? rest.slice(0, rest.indexOf(body[0])) : rest).filter(c => !body.includes(c));
+    const label = labels.slice().reverse().find(c => DATE_RE.test(c)) || (body.length ? labels[labels.length - 1] : uniq.length === 1 && /생기부\s*기재|\(\s*창체/.test(uniq[0]) ? uniq[0] : '');
+    if(label && (!cur || cur.raw !== label)) open(label);
+    if(!cur) continue;
+    for(const c of body){ const t = oneLine(c); if(isNote(c)){ if(!cur.notes.includes(t)) cur.notes.push(t); } else if(!cur.sentences.includes(t)) cur.sentences.push(t); }
+  }
+  const out = blocks.filter(b => b.sentences.length && b.name); out.people = people; return out;
+}
+function blockArea(b, file){
+  if(/진로/.test(b.sheet) || (!/자율|자치/.test(b.sheet) && /진로/.test(b.name))) return '진로';
+  const sec = flat(b.section).replace(/자율·?자치/g, '');
+  if(/자치/.test(sec) || /자치회|임원|회장|리더십/.test(flat(b.name))) return '자치';
+  if(/자율/.test(b.sheet + sec) || /창체\s*자율/.test(b.raw)) return '자율';
+  return guessArea(file + ' ' + b.sheet + ' ' + b.name);
+}
+/* 반환 블록: {name, area, grade(0=전 학년), dates[], term(날짜 없을 때 학기), sentences[], notes[], only(null=전원 | [{g,c,n?,name}]), role, sheet} */
+async function readSentenceFile(file){
+  const sheets = await readXlsx(file), rosters = [], raw = [], personal = [];
+  for(const sh of sheets) if(/명단/.test(sh.name)) rosters.push(readRosterSheet(sh)); else{ const bs = readSentenceSheet(sh); raw.push(...bs); if(bs.people) personal.push(sh.name); }
+  const blocks = [];
+  for(const b of raw){
+    // 제목에 날짜가 없으면, 모든 예시문에 똑같이 적힌 날짜를 활동 날짜로 ('독서 골든벨(2026.09.11.)에서 …')
+    if(!b.dates.length){ const ds = b.sentences.map(t => readLabel(t).dates); if(ds.length > 1 && ds.every(x => x.length === 1 && x[0] === ds[0][0])) b.dates = ds[0].slice(); }
+    b.name = respell(b.name, b.sentences); b.area = blockArea(b, file.name);
+    const tOf = s => +((s.match(/^([12])\s*학기/) || [])[1] || 0);
+    const terms = Array.from(new Set(b.sentences.map(tOf))).sort();
+    const nameTerm = +((b.name.match(/([12])\s*학기/) || [])[1] || 0);
+    // '1학기 …' 문장과 '2학기 …' 문장이 한 칸에 섞여 있으면 학기별로 나눠요
+    if(!nameTerm && terms.length === 2 && terms[0] === 1 && terms[1] === 2 && (b.dates.length === 2 || !b.dates.length))
+      terms.forEach((t, i) => blocks.push(Object.assign({}, b, { name: `${t}학기 ${b.name}`, term: t, dates: b.dates.length ? [b.dates[i]] : [], sentences: b.sentences.filter(s => tOf(s) === t) })));
+    else blocks.push(Object.assign(b, { term: nameTerm || (terms.length === 1 ? terms[0] : 0) }));
+  }
+  // 임원·참가자만 해당하는 활동에 명단 탭 잇기
+  const used = new Set();
+  for(const b of blocks){
+    const nm = flat(b.name).replace(/\([12]학기\)/g, '').replace(/^[12]학기/, '');
+    const rm = nm.match(/^학급(부?회장)$/);
+    if(rm){
+      b.role = rm[1]; b.only = b.only || [];
+      const r = rosters.find(x => /정부회장/.test(x.key) && x.term === b.term);
+      if(r){ b.only = r.people.filter(p => p.role === b.role); used.add(r.sheet); }
+    }else if(!b.dates.length || b.notes.some(n => /해당\s*학생/.test(n)) || /참[여가]자/.test(nm)){
+      const r = rosters.find(x => x.key.includes(nm) && (!x.term || !b.term || x.term === b.term));
+      if(r){ b.only = r.people.slice(); used.add(r.sheet); }
+      else if(b.notes.some(n => /해당\s*학생/.test(n)) || /참[여가]자/.test(nm)) b.only = b.only || [];
+    }
+    if(b.only){
+      const no = [];
+      for(const n of b.notes) if(/미참가|미입력/.test(n)) for(const m of n.matchAll(/([가-힣]{2,})\s*\((\d)\s*-\s*(\d{1,2})\)/g)) no.push(m);
+      b.only = b.only.filter((p, i, all) => !no.some(m => m[1] === p.name && +m[2] === p.g && +m[3] === p.c)
+        && all.findIndex(q => q.g === p.g && q.c === p.c && q.name === p.name) === i)
+        .map(p => p.n ? { g: p.g, c: p.c, n: p.n, name: p.name } : { g: p.g, c: p.c, name: p.name });
+    }
+  }
+  return { title: file.name, blocks, personal, rosters: rosters.map(r => ({ sheet: r.sheet, used: used.has(r.sheet) })) };
 }
 
 /* 활동명 유사도 (글자 2개씩 비교) */
@@ -551,14 +676,19 @@ function similar(a, b){
 /* 예시문 블록을 기존 활동(운영계획)에 맞추기 */
 function matchActivity(acts, block){
   let best = null, score = 0;
+  // 활동 이름끼리 비교하고, 예시문 안에 운영계획의 활동 이름이 들어 있는지도 봐요 ('학급 임원 선출' = '1학기 학급 정·부회장 선출 및 …')
+  const inside = nm => { const k = normName(nm), t = normName((block.sentences || []).join(' ')); if(k.length < 6) return 0; let hit = 0; for(let i = 0; i < k.length - 1; i++) if(t.includes(k.slice(i, i + 2))) hit++; return hit / (k.length - 1); };
   for(const a of acts){
-    if(a.date !== block.date) continue;
-    const s = similar(a.name, block.name);
+    if(a.noDate || a.date !== block.date) continue;
+    const nm = similar(a.name, block.name), s = nm >= 0.45 ? nm : inside(a.name) >= 0.95 ? 0.45 : 0;
     if(s > score){ score = s; best = a; }
   }
-  return score >= 0.45 ? best : null;
+  if(best) return best;
+  // 파일과 운영계획의 날짜가 하루 이틀 다르게 적힌 경우: 이름이 같으면 같은 활동으로 봐요
+  const day = x => Date.parse(x + 'T00:00:00Z') / 864e5;
+  return acts.filter(a => !a.noDate && !a.custom && Math.abs(day(a.date) - day(block.date)) <= 2 && similar(a.name, block.name) === 1)[0] || null;
 }
 function guessArea(text){ if(/진로/.test(text)) return '진로'; if(/자치/.test(text)) return '자치'; return '자율'; }
 
-window.SGB_IO = { readXlsx, readMaterial, urlFile, MATERIAL_ACCEPT, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
+window.SGB_IO = { DATE_RE, readXlsx, readMaterial, urlFile, MATERIAL_ACCEPT, readRoster, rosterFromText, rosterFromLines, readAttendance, recKey, readSentenceFile, matchActivity, similar, guessArea, uid };
 })();

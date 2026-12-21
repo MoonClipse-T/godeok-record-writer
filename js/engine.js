@@ -15,6 +15,7 @@ function activitiesFor(group, term){
 /* 이 학생이 그 활동 시간에 없었는지 판정
    반환: null(참석) | {state:'out'|'check', why, recs} */
 function absenceFor(student, act){
+  if(act.noDate || act.only) return null;      // 날짜 없는 임원 활동·참가자 명단이 있는 활동은 출결과 견주지 않아요
   const recs = S.d.attendance.records.filter(r => r.date === act.date && sameStudent(r, student));
   if(!recs.length) return null;
   const actP = (act.periods||[]).map(String);
@@ -32,6 +33,12 @@ function absenceFor(student, act){
   if(hits.length) return { state:'out', why: hits.map(desc).join(', '), recs: hits };
   if(unclear.length) return { state:'check', why: unclear.map(desc).join(', ') + (actP.length ? ' — 결시교시 정보 없음' : ' — 활동 교시 미정'), recs: unclear };
   return null;
+}
+/* 참가자·임원 명단이 있는 활동: 이 학생이 명단에 있는지 */
+function isTarget(s, act){
+  if(!act.only) return true;
+  const g = +S.d.settings.grade, c = +S.d.settings.cls;
+  return act.only.some(p => +p.g === g && +p.c === c && (p.name && s.name ? p.name === s.name && (!p.n || p.n === s.num || S.d.students.filter(x => x.name === s.name).length === 1) : p.n === s.num));
 }
 function sameStudent(r, s){ return r.num ? (r.num === s.num && (!r.name || !s.name || r.name === s.name)) : r.name === s.name; }
 function compactPeriods(ps){
@@ -72,57 +79,84 @@ function defaultPickN(group){
    학생마다 그 학기 활동 전체에서 N개를 골라 활동마다 예시문 1개씩 넣어요.
    - 그 시간에 없었던 활동(출결)은 고르지 않아요.
    - 칸을 눌러 '넣음'으로 정한 활동은 꼭 넣고, '뺌'으로 정한 활동은 넣지 않아요.
+   - 참가자·임원 명단이 있는 활동은 명단에 있는 학생에게만, 정한 개수와 별도로 늘 넣어요.
+   - 이름이 같은 활동(성교육 3월·5월)은 한 학생에게 되도록 한 번만, 1학기에 넣은 예시문은 2학기에 다시 쓰지 않아요.
    - 덜 쓰인 활동·덜 쓰인 예시문부터 고르고, 앞 학생과 같은 조합은 되도록 피해요.
    반환: { acts, rows:[{student, cells:{actId:{state, why, picks:[sent], chosen}}, text, bytes, want}], months, usage } */
 function assign(group, term){
-  const d = S.d, acts = activitiesFor(group, term).filter(a => a.sentences.length);
+  const d = S.d;
   const students = d.students.slice().sort((a, b) => a.num - b.num);
+  const pinnedIn = a => students.some(s => (d.overrides[s.num] || {})[a.id] === 'in');
+  const acts = activitiesFor(group, term).filter(a => a.sentences.length && (!a.only || pinnedIn(a) || students.some(s => isTarget(s, a))));
+  const before = +term === 2 ? new Map(assign(group, 1).rows.map(r => [r.student.num, new Set(r.parts)])) : new Map();
+  const twin = (a, b) => a !== b && SGB_IO.similar(a.name, b.name) >= 0.9;
   const rand = rng((+d.settings.seed || 1) * 7919 + (group === 'career' ? 13 : 0) + +term);
   const usage = {}, actUse = {};
   acts.forEach(a => { usage[a.id] = {}; actUse[a.id] = 0; a.sentences.forEach(x => usage[a.id][x.id] = 0); });
-  const seen = new Set();
+  const seen = new Set(), texts = new Set();
   const comboKey = list => list.map(a => a.id).sort().join('|');
-  const pickSentence = a => {
-    const min = Math.min(...a.sentences.map(x => usage[a.id][x.id]));
-    const cand = a.sentences.filter(x => usage[a.id][x.id] === min);
+  const pickSentence = (a, avoid) => {
+    const fresh = a.sentences.filter(x => !avoid.has(x.text)), pool = fresh.length ? fresh : a.sentences;
+    const min = Math.min(...pool.map(x => usage[a.id][x.id]));
+    const cand = pool.filter(x => usage[a.id][x.id] === min);
     const x = cand[Math.floor(rand() * cand.length)];
     usage[a.id][x.id]++;
     return x;
   };
   const rows = students.map(s => {
     const row = { student: s, cells: {}, parts: [] };
-    const free = [], pinned = [];
+    const free = [], pinned = [], must = [];
+    const own0 = ownText(group, s), avoid = new Set(before.get(s.num) || []);
     for(const a of acts){
       const abs = absenceFor(s, a);
       const ov = (d.overrides[s.num] || {})[a.id];
-      const auto = abs ? abs.state : 'in';
+      const mine = isTarget(s, a), dup = mine && a.only && a.role && /학급\s*(정|부)?회장/.test(own0);
+      const auto = !mine || dup ? 'off' : abs ? abs.state : 'in';
       let state = auto, manual = false;
       if(ov === 'in' || ov === 'out'){ manual = true; state = ov; }
-      row.cells[a.id] = { state, auto, why: abs ? abs.why : '', manual, picks: [], chosen: false };
-      if(state === 'in') (manual ? pinned : free).push(a);
+      row.cells[a.id] = { state, auto, why: dup ? '개인 문장에 임원 문구가 이미 있어요' : !mine ? '참가자(임원) 명단에 없어요' : abs ? abs.why : '', manual, picks: [], chosen: false };
+      if(state === 'in') (a.only ? must : manual ? pinned : free).push(a);
     }
     const want = pickNFor(s, group);
     row.want = want;
     const need = Math.max(0, want - pinned.length);
     // 덜 쓰인 활동부터, 같으면 무작위
     const order = free.map(a => ({ a, u: actUse[a.id] + rand() * 0.9 })).sort((x, y) => x.u - y.u).map(x => x.a);
-    let pick = order.slice(0, need);
+    let pick = [];
+    for(const a of order) if(pick.length < need && !pinned.concat(pick).some(b => twin(a, b))) pick.push(a);
+    for(const a of order) if(pick.length < need && !pick.includes(a)) pick.push(a);
     if(pick.length && seen.has(comboKey(pinned.concat(pick)))){
-      for(let i = pick.length; i < order.length; i++){
-        const alt = pick.slice(0, -1).concat(order[i]);
+      const keep = pick.slice(0, -1);
+      for(const a of order){
+        if(pick.includes(a) || pinned.concat(keep).some(b => twin(a, b))) continue;
+        const alt = keep.concat(a);
         if(!seen.has(comboKey(pinned.concat(alt)))){ pick = alt; break; }
       }
     }
-    const chosen = new Set(pinned.concat(pick).map(a => a.id));
-    if(chosen.size) seen.add(comboKey(acts.filter(a => chosen.has(a.id))));
+    const chosen = new Set(must.concat(pinned, pick).map(a => a.id));
+    if(pinned.length + pick.length) seen.add(comboKey(pinned.concat(pick)));
     for(const a of acts){                       // 날짜 순서대로 넣어요
       if(!chosen.has(a.id)) continue;
       const cell = row.cells[a.id];
       cell.chosen = true;
-      cell.picks = [pickSentence(a)];
+      cell.picks = [pickSentence(a, avoid)];
+      avoid.add(cell.picks[0].text);
       actUse[a.id]++;
       row.parts.push(cell.picks[0].text);
     }
+    // 앞 학생과 문장이 통째로 같아지면 예시문 하나를 덜 쓰인 다른 것으로 바꿔요
+    const inRow = acts.filter(a => chosen.has(a.id));
+    if(row.parts.length && texts.has(row.parts.join(' '))){
+      const alts = inRow.flatMap((a, i) => a.sentences.filter(x => !avoid.has(x.text)).map(x => ({ a, i, x })))
+        .filter(o => !texts.has(row.parts.map((t, k) => k === o.i ? o.x.text : t).join(' ')))
+        .sort((p, q) => usage[p.a.id][p.x.id] - usage[q.a.id][q.x.id]);
+      if(alts.length){
+        const { a, i, x } = alts[0], cell = row.cells[a.id];
+        usage[a.id][cell.picks[0].id]--; usage[a.id][x.id]++;
+        cell.picks = [x]; row.parts[i] = x.text;
+      }
+    }
+    texts.add(row.parts.join(' '));
     return row;
   });
   for(const row of rows){
@@ -137,7 +171,7 @@ function assign(group, term){
   }
   // 출결 파일 확인
   const covered = coveredMonths(), today = todayISO();
-  const needMonths = Array.from(new Set(acts.map(a => a.date.slice(0, 7)))).sort();
+  const needMonths = Array.from(new Set(acts.filter(a => !a.noDate && !a.only).map(a => a.date.slice(0, 7)))).sort();
   const months = needMonths.map(m => {
     const future = acts.filter(a => a.date.startsWith(m)).every(a => a.date > today);
     return { m, have: covered.has(m), future };
@@ -187,5 +221,5 @@ function lint(text, area, opts){
   return out;
 }
 
-window.SGB_ENGINE = { activitiesFor, absenceFor, assign, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
+window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
 })();

@@ -206,29 +206,14 @@ V.activities = function(root, params){
 
   root.appendChild(h('div.card',
     h('h2', '예시문 파일 올리기'),
-    h('p.sub', '"활동명 (2026.08.18.)" 칸 옆에 예시문이 한 칸씩 있는 엑셀이면 읽을 수 있어요. 여러 부서 파일을 한꺼번에 골라도 돼요.'),
-    dropZone('예시문 엑셀을 끌어다 놓거나 눌러서 고르기', 'XLSX · 여러 개 가능', '.xlsx', async files => {
-      const lines = [];
+    h('p.sub', '학교에서 나눠 준 "창체(자율자치, 진로) 문구 예시" 엑셀을 그대로 올리면 돼요. 탭과 칸 구조를 읽어서 활동·날짜·학년·참가자에 맞게 나눠 넣고, 넣기 전에 먼저 보여 드려요. 여러 파일을 한꺼번에 골라도 돼요.'),
+    dropZone('예시문 엑셀을 끌어다 놓거나 눌러서 고르기', 'XLSX · 여러 개 가능 · 엑셀에서 열려 있으면 먼저 닫아 주세요', '.xlsx', async files => {
+      const read = [], fail = [];
       for(const f of files){
-        try{
-          const r = await IO.readSentenceFile(f);
-          if(!r.blocks.length){ lines.push(h('li', `${f.name}: 활동명(날짜)과 예시문을 찾지 못했어요.`)); continue; }
-          for(const b of r.blocks){
-            let act = IO.matchActivity(d.activities, b);
-            let how;
-            if(act){ how = `운영계획과 연결 · ${act.periods.map(SGB.periodLabel).join('·') || '교시 미정'}`; }
-            else{
-              act = { id: uid('act'), area: IO.guessArea(r.title + ' ' + f.name + ' ' + b.name), date: b.date, name: b.name, periods: [], grades: [], sentences: [], custom: true };
-              d.activities.push(act); how = '운영계획에 없는 활동 → 새로 추가 (교시를 꼭 정해 주세요)';
-            }
-            let n = 0;
-            for(const t of b.sentences) if(!act.sentences.some(x => x.text === t)){ act.sentences.push({ id: uid('s'), text: t }); n++; }
-            act.src = f.name;
-            lines.push(h('li', h('b', `${fmtDate(b.date, 'short')} ${b.name}`), ` — 예시문 ${n}개 추가, ${how}`));
-          }
-        }catch(e){ lines.push(h('li', `${f.name}: ${e.message}`)); }
+        try{ const r = await IO.readSentenceFile(f); r.blocks.length ? read.push(r) : fail.push(`${f.name}: 활동명과 예시문을 찾지 못했어요.`); }
+        catch(e){ fail.push(`${f.name}: ${e.message}`); }
       }
-      S.save(); modal('예시문을 읽었어요', h('ul', lines)); V.rerender();
+      if(read.length) previewSentences(read, fail); else modal('예시문을 읽지 못했어요', h('ul', fail.map(t => h('li', t))));
     }, true)));
 
   const head = h('div.row', { style:{ margin:'28px 0 12px' } }, h('h2', { style:{ fontSize:'22px' } }, `${term}학기 활동`), h('span.spacer'),
@@ -260,11 +245,11 @@ V.activities = function(root, params){
           const add = ta.value.split(/\r?\n/).map(x => x.trim()).filter(x => x.length > 5);
           add.forEach(t => { if(!a.sentences.some(x => x.text === t)) a.sentences.push({ id: uid('s'), text: t }); });
           S.save(); toast(`${add.length}개 추가했어요`); V.rerender(); } }, '예시문 추가'))]; })());
-    const warn = !a.periods.length ? h('span.tag.stop', '교시 미정') : null;
+    const warn = a.only ? h('span.tag.check', { title: mineOf(a.only).map(p => p.name).join(', ') }, `해당 학생만 · 우리 반 ${mineOf(a.only).length}명`) : !a.periods.length ? h('span.tag.stop', '교시 미정') : null;
     return h('div.act',
       h('div.act-head',
         h('b', a.name), warn, a.memo ? h('span.tag.check', { title: a.memo }, '확인 메모') : null,
-        h('span.meta', `${fmtDate(a.date)} · ${a.periods.length ? a.periods.map(SGB.periodLabel).join('·') : '교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
+        h('span.meta', `${actDate(a)}${a.periods.length ? ' · ' + a.periods.map(SGB.periodLabel).join('·') : a.only ? '' : ' · 교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
         h('span.spacer'),
         h('span.tag.' + (a.sentences.length ? 'ok' : 'gray'), `예시문 ${a.sentences.length}`),
         h('button.btn.ghost.sm', { 'aria-expanded': String(open), onclick: e => {
@@ -276,6 +261,73 @@ V.activities = function(root, params){
       body);
   }
 };
+/* 활동 날짜 표시 (임원처럼 날짜가 없는 활동은 학기로) */
+const actDate = (a, style) => a.noDate ? `${termOf(a.date)}학기` : fmtDate(a.date, style);
+const mineOf = only => { const s = S.d.settings; return (only || []).filter(p => +p.g === +s.grade && +p.c === +s.cls); };
+
+/* 읽은 예시문을 넣기 전에 보여 주고 고르기 */
+function previewSentences(files, fail){
+  const d = S.d, g = +d.settings.grade;
+  const all = files.flatMap(r => r.blocks.map(b => Object.assign(b, { file: r.title })));
+  const mine = all.filter(b => !b.grade || b.grade === g), other = all.filter(b => b.grade && b.grade !== g);
+  const src = new Set(files.map(r => r.title));
+  // 예전에 잘못 읽어 생긴 활동 (이름에 날짜나 "생기부 기재 내용"이 섞임) · 같은 파일에서 만든 활동
+  const stale = a => a.custom && a.src && (src.has(a.src) || IO.DATE_RE.test(a.name) || /생기부\s*기재/.test(a.name));
+  const live = d.activities.filter(a => !stale(a));
+  // 날짜가 적혀 있지 않은 예시문은 이름이 같은 운영계획 활동에 모두 연결
+  const byName = (b, base) => b.dates.length || b.only ? [] : base.filter(a => !a.noDate && !a.only && (!a.grades || !a.grades.length || a.grades.includes(g)) && IO.similar(a.name, b.name) >= .9 && (!b.term || termOf(a.date) === b.term));
+  const oldYear = b => b.dates.length > 0 && b.dates.every(x => x < window.TERMS[1].start || x > window.TERMS[2].end);
+  const slots = (b, base) => byName(b, base).length ? byName(b, base).map(act => ({ date: act.date, act })) : b.dates.length ? b.dates.map(date => ({ date, act: IO.matchActivity(base.filter(a => a.area === b.area || (a.area !== '진로' && b.area !== '진로')), { date, name: b.name, sentences: b.sentences }) }))
+    : [{ date: window.TERMS[b.term || d.settings.term].start, noDate: true, act: base.find(a => a.noDate && a.area === b.area && a.name === b.name && termOf(a.date) === +(b.term || d.settings.term)) }];
+  let mode = 'replace';
+  const rows = mine.map(b => {
+    const old = oldYear(b), skip = old || b.notes.some(n => /자유학기/.test(n));
+    const ck = h('input', { type:'checkbox', checked: !skip });
+    const sl = slots(b, live), our = mineOf(b.only);
+    const el = h('div.xl-row', ck, h('div',
+      h('div.xl-h', h('b', b.name), h('span.tag.gray', `예시문 ${b.sentences.length}개`),
+        b.only ? h('span.tag.check', our.length ? `해당 학생만 · 우리 반 ${our.length}명` : '해당 학생만 · 우리 반 없음') : null),
+      h('p', sl.map(x => x.noDate ? `${b.term || d.settings.term}학기 (날짜 없음)` : `${fmtDate(x.date, 'short')} ${x.act ? (x.act.date !== x.date ? `→ 운영계획 ${fmtDate(x.act.date, 'short')} 활동에` : '운영계획과 연결') : b.only ? '새 활동' : '새 활동 (교시를 정해 주세요)'}`).join(' · ')),
+      old ? h('p.xl-warn', '올해 학년도의 날짜가 아니라서 체크를 풀어 두었어요.') : null,
+      our.length ? h('p', '우리 반: ' + our.map(p => p.name).join(', ')) : null,
+      b.total && b.only && b.total !== b.only.length ? h('p.xl-warn', `명단 제목에는 ${b.total}명인데 ${b.only.length}명을 읽었어요. 확인해 주세요.`) : null,
+      b.notes.length ? h('p.xl-note', '파일의 안내: ' + b.notes.map(n => n.replace(/미참가자[\s\S]*$/, '').trim()).filter(Boolean).join(' / ')) : null,
+      h('details', h('summary', '예시문 보기'), h('ol', b.sentences.map(t => h('li', t))))));
+    return { b, ck, el };
+  });
+  const groups = ['자율', '자치', '진로'].map(k => [k, rows.filter(r => r.b.area === k)]).filter(x => x[1].length);
+  const seg = h('div.seg', [['replace', '이 파일 내용으로 바꾸기'], ['add', '지금 예시문에 더하기']].map(([k, l]) => h('button' + (k === mode ? '.on' : ''), { type:'button', onclick: e => { mode = k; Array.from(e.target.parentNode.children).forEach(x => x.classList.toggle('on', x === e.target)); } }, l)));
+  modal('이렇게 읽었어요', h('div.xl-prev',
+    fail.length ? h('ul.xl-warn', fail.map(t => h('li', t))) : null,
+    h('p', { style:{ marginTop:0 } }, `${g}학년에 해당하는 활동 ${mine.length}개예요. 뺄 것은 체크를 풀고 [넣기]를 눌러 주세요.`),
+    h('div.row', { style:{ margin:'0 0 6px' } }, seg),
+    h('p.xl-note', '바꾸기: 아래 활동에 지금 들어 있는 예시문을 지우고 이 파일 것만 넣어요. 다른 활동은 그대로예요. 잘못 넣었으면 되돌리기(Ctrl+Z)로 돌아올 수 있어요.'),
+    groups.map(([k, list]) => [h('h3', k + '활동'), list.map(r => r.el)]),
+    files.some(r => r.personal.length) ? h('p.xl-note', `학생마다 다른 문장이 적힌 탭(${files.flatMap(r => r.personal).join(', ')})은 활동 예시문이 아니라서 넣지 않아요. 해당 학생이 있으면 ③ 학생별 개인 문장에 직접 넣어 주세요.`) : null,
+    other.length ? h('p.xl-note', `${Array.from(new Set(other.map(b => b.grade))).sort().join('·')}학년 탭의 활동 ${other.length}개는 우리 반 학년이 아니라서 넣지 않아요.`) : null),
+    [{ label:'취소' }, { label:'넣기', primary: true, run: () => {
+      const pick = rows.filter(r => r.ck.checked);
+      if(!pick.length){ toast('넣을 활동을 골라 주세요'); return false; }
+      if(mode === 'replace') d.activities = live;
+      const wiped = new Set(); let n = 0;
+      for(const { b } of pick) for(const x of slots(b, d.activities)){
+        let act = x.act;
+        if(!act){
+          act = { id: uid('act'), area: b.area, date: x.date, name: b.name, periods: [], grades: b.grade ? [b.grade] : [], sentences: [], custom: true };
+          if(x.noDate) act.noDate = true;
+          d.activities.push(act);
+        }else if(!x.noDate && act.date !== x.date){
+          const m = `예시문 파일에는 ${fmtDate(x.date, 'short')}로 적혀 있어요.`;
+          if(!(act.memo || '').includes(m)) act.memo = [act.memo, m].filter(Boolean).join(' ');
+        }
+        if(mode === 'replace' && !wiped.has(act)){ act.sentences = []; wiped.add(act); }
+        for(const t of b.sentences) if(!act.sentences.some(y => y.text === t)){ act.sentences.push({ id: uid('s'), text: t }); n++; }
+        if(b.only) act.only = b.only.slice(); if(b.role) act.role = b.role;
+        act.src = b.file;
+      }
+      S.save(); toast(`활동 ${pick.length}개에 예시문을 넣었어요`); V.rerender();
+    } }], true);
+}
 function editActivity(a, term, defArea){
   const d = S.d, isNew = !a;
   a = a || { id: uid('act'), area: defArea || '자율', date: window.TERMS[term].start, name:'', periods: [], grades: [], sentences: [], custom: true };
@@ -286,16 +338,25 @@ function editActivity(a, term, defArea){
   const chosen = new Set(a.periods.map(String));
   const chips = h('div.chips', P.map(p => { const c = h('span.chip' + (chosen.has(p) ? '.on' : ''), SGB.periodLabel(p)); c.onclick = () => { chosen.has(p) ? chosen.delete(p) : chosen.add(p); c.classList.toggle('on'); }; return c; }));
   const grades = h('input', { type:'text', value: (a.grades || []).join(','), placeholder:'비우면 전 학년 (예: 2 또는 1,2)' });
+  // 대상 학생: 전원 또는 정한 학생만 (답사·특강 참가자, 임원)
+  const mineSet = new Set(d.students.filter(s => a.only && E.isTarget(s, a)).map(s => s.num));
+  let limited = !!a.only;
+  const who = h('div.chips', { style:{ marginTop:'8px', display: limited ? '' : 'none' } }, d.students.length ? d.students.map(s => { const c = h('span.chip' + (mineSet.has(s.num) ? '.on' : ''), `${s.num} ${s.name}`); c.onclick = () => { mineSet.has(s.num) ? mineSet.delete(s.num) : mineSet.add(s.num); c.classList.toggle('on'); }; return c; }) : h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, '명렬표를 올리면 학생을 고를 수 있어요. 지금 명단은 그대로 둬요.'));
+  const whoSeg = h('div.seg', [[false, '전원'], [true, '정한 학생만']].map(([v, l]) => h('button' + (v === limited ? '.on' : ''), { type:'button', onclick: e => { limited = v; who.style.display = v ? '' : 'none'; Array.from(e.target.parentNode.children).forEach(x => x.classList.toggle('on', x === e.target)); } }, l)));
   modal(isNew ? '활동 추가' : '활동 고치기', h('div',
     h('label.f', h('div.lab', h('b', '활동명')), name),
     h('div.grid.g2', h('label.f', h('div.lab', h('b', '영역')), area), h('label.f', h('div.lab', h('b', '날짜')), date)),
     h('div.f', { style:{ marginBottom:'18px' } }, h('div.lab', h('b', '교시'), h('span.ask', '출결의 결시교시와 겹치면 문장을 넣지 않아요')), chips),
-    h('label.f', h('div.lab', h('b', '대상 학년')), grades)
+    h('label.f', h('div.lab', h('b', '대상 학년')), grades),
+    h('div.f', h('div.lab', h('b', '대상 학생'), h('span.ask', '정한 학생만으로 두면 그 학생에게만, 늘 넣어요')), whoSeg, who)
   ), [
     !isNew ? { label:'활동 삭제', danger: true, run: async () => { if(!(await confirmBox('활동 삭제', `"${a.name}"과 예시문 ${a.sentences.length}개를 지울까요?`, '삭제'))) return false; d.activities = d.activities.filter(x => x !== a); S.save(); V.rerender(); } } : null,
     { label:'취소' },
     { label:'저장', primary: true, run: () => {
       if(!name.value.trim() || !date.value){ toast('활동명과 날짜를 넣어 주세요'); return false; }
+      if(a.noDate && a.date !== date.value) delete a.noDate;
+      if(!limited) delete a.only;
+      else if(d.students.length || !a.only) a.only = (a.only || []).filter(p => !mineOf([p]).length).concat(d.students.filter(s => mineSet.has(s.num)).map(s => ({ g: +d.settings.grade, c: +d.settings.cls, n: s.num, name: s.name })));
       a.name = name.value.trim(); a.date = date.value; a.area = area.value;
       a.periods = P.filter(p => chosen.has(p)).map(p => /^\d$/.test(p) ? +p : p);
       a.grades = grades.value.split(/[,\s]+/).map(Number).filter(Boolean);
@@ -348,20 +409,20 @@ V.assign = function(root, params){
 
   // 대조 격자
   const legend = h('div.row', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 8px' } },
-    h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.skip', '·'), ' 참석, 이번엔 안 넣음'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
+    h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.skip', '·'), ' 참석, 이번엔 안 넣음'), h('span', h('span.cellmark.skip', '–'), ' 해당 없음(명단에 없음)'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
     h('span', h('span.cellmark.man', '✎'), ' 직접 정함'), h('span', h('span.cellmark.na', '?'), ' 확인 필요(교시 정보 부족)'),
     h('span.spacer'), h('span', '칸을 누르면 꼭 넣기 ↔ 빼기, 한 번 더 누르면 자동으로'));
   const thead = h('thead', h('tr', h('th', '번호'), h('th', '이름'),
-    R.acts.map(a => h('th.c', { title: `${a.name} · ${fmtDate(a.date)} ${a.periods.map(SGB.periodLabel).join('·')}` }, `${fmtDate(a.date, 'short').replace(/\(.\)/, '')}`, h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
+    R.acts.map(a => h('th.c', { title: `${a.name} · ${actDate(a)} ${a.periods.map(SGB.periodLabel).join('·')}` }, `${actDate(a, 'short').replace(/\(.\)/, '')}`, h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
     h('th', '글자수')));
   const tbody = h('tbody', R.rows.map(r => h('tr',
     h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
     R.acts.map(a => {
       const c = r.cells[a.id];
       const no = c.picks.map(p => a.sentences.indexOf(p) + 1).join('·');
-      const cls = c.manual ? 'man' : c.chosen ? 'in' : c.state === 'in' ? 'skip' : c.state === 'out' ? 'out' : 'na';
-      const mark = c.manual ? (c.chosen ? no || '✓' : '✕') : c.chosen ? no : c.state === 'in' ? '·' : c.state === 'out' ? '✕' : '?';
-      const tip = [a.name, c.why ? '출결: ' + c.why : '', c.manual ? (c.chosen ? '꼭 넣기로 정함' : '빼기로 정함') + ' (다시 누르면 자동으로)' : '', c.chosen ? `예시문 ${no}번` : c.state === 'in' ? '참석했지만 이번엔 고르지 않음 — 누르면 꼭 넣어요' : ''].filter(Boolean).join('\n');
+      const cls = c.manual ? 'man' : c.chosen ? 'in' : c.state === 'in' || c.state === 'off' ? 'skip' : c.state === 'out' ? 'out' : 'na';
+      const mark = c.manual ? (c.chosen ? no || '✓' : '✕') : c.chosen ? no : c.state === 'in' ? '·' : c.state === 'out' ? '✕' : c.state === 'off' ? '–' : '?';
+      const tip = [a.name, c.why ? (c.auto === 'off' ? '' : '출결: ') + c.why : '', c.manual ? (c.chosen ? '꼭 넣기로 정함' : '빼기로 정함') + ' (다시 누르면 자동으로)' : '', c.chosen ? `예시문 ${no}번` : c.state === 'in' ? '참석했지만 이번엔 고르지 않음 — 누르면 꼭 넣어요' : ''].filter(Boolean).join('\n');
       return h('td.c', { title: tip, onclick: () => toggle(r.student, a, c) }, h('span.cellmark.' + cls, String(mark)));
     }),
     h('td', { style:{ whiteSpace:'nowrap', fontVariantNumeric:'tabular-nums', color: r.bytes > limit ? 'var(--err)' : 'var(--steel)', fontSize:'12.5px' } }, `${r.bytes.toLocaleString()} B`)
@@ -371,7 +432,7 @@ V.assign = function(root, params){
 
   // 빠진 학생 목록 (근거)
   const outList = [];
-  for(const r of R.rows) for(const a of R.acts){ const c = r.cells[a.id]; if(c.state !== 'in' || c.auto !== 'in') outList.push({ r, a, c }); }
+  for(const r of R.rows) for(const a of R.acts){ const c = r.cells[a.id]; if(c.auto !== 'off' && (c.state !== 'in' || c.auto !== 'in')) outList.push({ r, a, c }); }
   if(outList.length){
     root.appendChild(h('div.card', { style:{ marginTop:'16px' } }, h('h2', { style:{ fontSize:'17px' } }, `빠진 칸 근거 ${outList.length}건`),
       h('p.sub', '어떤 출결 기록 때문에 뺐는지 보여 줘요. 학부모·학생 문의 때 그대로 확인할 수 있어요.'),
@@ -417,7 +478,7 @@ function nPick(group, nActs){
     h('span.len-or', '또는'), inp, h('span.len-unit', '개'),
     nActs && cur > nActs ? h('span.tag.check', `활동이 ${nActs}개뿐이라 최대 ${nActs}개`) : null);
 }
-function short(n){ n = n.replace(/교육|예방|및|\s/g, ''); return n.length > 6 ? n.slice(0, 6) + '…' : n; }
+function short(n){ const o = n.replace(/^[12]\s*학기\s*/, ''); n = o.replace(/교육|예방|및|\s/g, ''); if(n.length < 2) n = o; return n.length > 6 ? n.slice(0, 6) + '…' : n; }
 function stat(v, label, color){ return h('div.card', { style:{ padding:'16px' } }, h('div.stat', h('b', { style: color ? { color } : null }, v), h('span', label))); }
 function exportCsv(R, group, term){
   const q = s => '"' + String(s).replace(/"/g, '""') + '"';

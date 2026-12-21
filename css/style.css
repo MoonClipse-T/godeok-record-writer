@@ -814,3 +814,15 @@ body.dragging-file .mat-box .mat-drop{color:var(--blue-link);font-weight:600}
 .ask-talk .ask-ai{margin-top:8px}
 .ask-log{margin:6px 0 0;padding-left:20px;font-size:13px;color:var(--slate);line-height:1.6}
 .ask-log:empty{display:none}
+/* 예시문 엑셀 미리보기 */
+.xl-prev h3{margin:18px 0 6px;font-size:15px}
+.xl-prev p{margin:4px 0;font-size:13.5px;color:var(--slate);line-height:1.6}
+.xl-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;padding:12px 0;border-top:1px solid var(--hair)}
+.xl-row>input{margin-top:4px}
+.xl-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.xl-h b{color:var(--ink)}
+.xl-prev .xl-note{font-size:12.5px;color:var(--steel)}
+.xl-prev .xl-warn{color:var(--err);font-size:13px}
+.xl-row details{font-size:13px;color:var(--slate)}
+.xl-row summary{cursor:pointer}
+.xl-row ol{margin:6px 0 0;padding-left:22px;line-height:1.6}

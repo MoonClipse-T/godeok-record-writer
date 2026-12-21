@@ -329,7 +329,7 @@ function settings(root){
     h('p', { style:{ fontSize:'14px', color:'var(--slate)', marginTop:0 } }, '다른 컴퓨터에서 이어 쓰려면 백업 파일을 내려받아 그 컴퓨터에서 불러오세요. 예시문만 동료 선생님께 나눠 줄 수도 있어요(학생 정보 제외).'),
     h('div.row',
       h('button.btn.dark', { onclick: () => download(`생기부작성실_백업_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d, null, 1)) }, '전체 백업 내려받기'),
-      h('button.btn', { onclick: () => download(`활동예시문_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind:'activities', activities: d.activities.filter(a => a.sentences.length) }, null, 1)) }, '예시문만 내려받기 (공유용)'),
+      h('button.btn', { onclick: () => download(`활동예시문_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind:'activities', activities: d.activities.filter(a => a.sentences.length).map(a => a.only ? Object.assign({}, a, { only: [] }) : a) }, null, 1)) }, '예시문만 내려받기 (공유용)'),
       h('button.btn', { onclick: async () => {
         const [f] = await pickFile('.json'); if(!f) return;
         try{
