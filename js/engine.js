@@ -221,8 +221,16 @@ function assign(group, term){
       if(!x){ const fresh = a.sentences.filter(y => !avoid.has(y.text)), pool = fresh.length ? fresh : a.sentences; x = pool.reduce((p, q) => mix(s.num, seed, q.id) > mix(s.num, seed, p.id) ? q : p); avoid.add(x.text); }
       const cell = row.cells[a.id];
       cell.chosen = true; cell.picks = [x];
-      row.parts.push(x.text); row.items.push({ act: a, term, text: x.text });
+      row.items.push({ act: a, term, text: x.text });
     }
+    // 순서를 바꾼 학생: 정한 차례대로, 그 뒤에 새로 넣은 활동은 맨 끝에
+    const ord = ((d.order || {})[s.num] || {})[group + term];
+    if(ord){
+      const byDate = row.items.slice(), at = x => { const i = ord.indexOf(x.act.id); return i < 0 ? 999 : i; };
+      row.items.sort((x, y) => at(x) - at(y) || byDate.indexOf(x) - byDate.indexOf(y));
+      row.moved = row.items.some((x, i) => x !== byDate[i]);
+    }
+    row.parts = row.items.map(x => x.text);
     row.want = target; row.short = set === null ? Math.max(0, want - gone - pins.length - auto.length) : need - auto.length;
     row.n = { [term]: pins.length + auto.length };
     row.gap = set === null ? gone : 0;
@@ -256,7 +264,7 @@ function assignYear(group){
     const b = B.rows[i], own = a.own, common = SGB.joinSentences([a.common, b.common]);
     const text = SGB.joinSentences(S.d.settings.ownFirst === false ? [common, own] : [own, common]);
     return { student: a.student, cells: Object.assign({}, a.cells, b.cells), parts: a.parts.concat(b.parts), items: a.items.concat(b.items),
-      n: Object.assign({}, a.n, b.n), want: a.want + b.want, short: a.short + b.short, gap: a.gap + b.gap, ext: a.ext.concat(b.ext), manual: a.manual || b.manual,
+      n: Object.assign({}, a.n, b.n), want: a.want + b.want, short: a.short + b.short, gap: a.gap + b.gap, ext: a.ext.concat(b.ext), manual: a.manual || b.manual, moved: a.moved || b.moved,
       commons: { 1: a.common, 2: b.common }, common, own, text, bytes: neisBytes(text), checks: a.checks + b.checks };
   });
   return { acts: A.acts.concat(B.acts), rows, months: A.months.concat(B.months) };
@@ -301,6 +309,27 @@ function clearRow(group, row, term){
   const num = row.student.num, o = S.d.overrides[num] = S.d.overrides[num] || {};
   for(const t of terms(term)) setCount(num, group, t, 0);
   for(const x of row.items) if(terms(term).includes(x.term)){ if(x.act.only) o[x.act.id] = 'out'; else if(o[x.act.id] !== 'out') delete o[x.act.id]; }
+}
+/* 예시문을 잇는 순서. 학기 안에서만 바꿔요 (통합에서도 1학기 다음에 2학기) */
+function setOrder(num, group, term, ids){ const o = S.d.order = S.d.order || {}; (o[num] = o[num] || {})[group + term] = ids; }
+function clearOrder(group, term){ for(const o of Object.values(S.d.order || {})) for(const t of terms(term)) delete o[group + t]; }
+/* 이 예시문을 바로 앞 예시문과 바꾸기 */
+function swapPrev(row, x){
+  const ids = row.items.filter(y => y.term === x.term).map(y => y.act.id), i = ids.indexOf(x.act.id);
+  if(i < 1) return;
+  [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+  setOrder(row.student.num, groupOf(x.act), x.term, ids);
+}
+/* 학생마다 순서 섞기. 예시문이 두 개 이상인 학생 수를 돌려줘요 */
+function shuffleOrder(group, term){
+  const who = new Set();
+  for(const t of terms(term)) for(const r of assign(group, t).rows){
+    const ids = r.items.map(x => x.act.id);
+    if(ids.length < 2) continue;
+    for(let i = ids.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    setOrder(r.student.num, group, t, ids); who.add(r.student.num);
+  }
+  return who.size;
 }
 function unfix(num, is){ const f = (S.d.fixed || {})[num]; if(f) for(const id of Object.keys(f)) if(is(id)) delete f[id]; }
 /* 손으로 정한 것(칸·개수)을 지우고 자동 배정으로. num이 없으면 반 전체 */
@@ -358,7 +387,7 @@ function randomize(group, term, keep){
     (f[num] = f[num] || {})[x.act.id] = r.cells[x.act.id].picks[0].id;
   }
   const now = new Map(assign(group, other).rows.map(r => [r.student.num, { acts: r.items.map(x => x.act), texts: r.items.map(x => x.text) }]));
-  if(keep) dropMore(group, t); else resetManual(group, t);
+  if(keep) dropMore(group, t); else{ resetManual(group, t); clearOrder(group, t); }
   notePrior(group, t, num => now.get(num) || { acts: [], texts: [] });
   st.seeds = st.seeds || {}; st.seeds[group + t] = seedOf(group, t) + 1;
   forgetGone(group, t);
@@ -430,5 +459,5 @@ function lint(text, area, opts){
   return out;
 }
 
-window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, forgetGone, randomize, overlaps, setPickN, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
+window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, forgetGone, randomize, overlaps, swapPrev, shuffleOrder, clearOrder, setPickN, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
 })();

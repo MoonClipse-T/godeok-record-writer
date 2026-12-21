@@ -19,6 +19,7 @@ const DEFAULT = () => ({
   counts:{},              // { num: { jayul1: n, … } }  학생마다 따로 정한 예시문 개수 (영역+학기)
   prior:{},               // { jayul2: { num: { acts:[{id,name}], texts:[] } } }  그 학기를 무작위로 배정할 때 피한 '다른 학기에 실제로 넣은 내용'
   fixed:{},               // { num: { actId: 예시문 id } }  나머지만 새로 배정할 때 그대로 두기로 한 예시문
+  order:{},               // { num: { jayul1: [actId, …] } }  예시문을 잇는 순서를 바꾼 학생 (없으면 날짜 순서)
   drafts:{},              // { area: { key: {fields, subject, subj, text, checks, at} } }
   asks:[],                // 교사가 AI에게 고쳐 달라고 했던 요청 {t, area, subj, at} — 다음 초안부터 처음부터 반영
   samples:[],             // 예시 글 {id, area, text} — '이런 느낌으로 써 줘' 하고 AI에게 보여 주는 글. 이 브라우저에만 있어요

@@ -495,6 +495,11 @@ V.assign = function(root, params){
       h('input', { type:'checkbox', checked: d.settings.ownFirst !== false, onchange: e => { d.settings.ownFirst = e.target.checked; S.save(); V.rerender(); } }), '개별 문장(임원·개인 특기사항)을 앞에')));
   root.appendChild(h('p', { style:{ margin:'0 0 12px', color:'var(--steel)', fontSize:'14px' } },
     '개별 문장은 [', h('a', { href: '#write-' + group, onclick: e => { e.preventDefault(); SGB.go('write-' + group, { t:'write' }); } }, '③ 학생별 개인 문장'), '] 탭에서 학생별로 저장한 내용이 자동으로 붙어요.'));
+  if(R.rows.some(r => [1, 2].some(t => r.items.filter(x => x.term === t).length > 1))) root.appendChild(h('div.rand-row', h('b', '문장 순서'),
+    h('div.rand-btns',
+      h('button.btn.sm', { type:'button', title:'예시문을 이어 붙이는 순서만 학생마다 다르게 섞어요. 들어간 예시문은 그대로예요', onclick: () => change(() => E.shuffleOrder(group, term), '학생마다 문장 순서를 섞었어요. 누를 때마다 다시 섞여요') }, '⇄ 학생마다 섞기'),
+      R.rows.some(r => r.moved) ? h('button.btn.sm', { type:'button', onclick: () => change(() => E.clearOrder(group, term), '문장 순서를 날짜순으로 돌렸어요') }, '날짜순으로') : null),
+    h('span', `한 학생만 바꾸려면 문장 사이의 ⇄를 누르세요. ${term ? '앞뒤 문장이 서로 바뀌어요.' : '앞뒤 문장이 서로 바뀌어요. 1학기 다음에 2학기가 오는 것은 그대로예요.'}`)));
   root.appendChild(h('div.tbl-wrap', { style:{ maxHeight:'none' } }, h('table.tbl', h('thead', h('tr', h('th', '번호'), h('th', '이름'), h('th', '문장'), h('th', '분량'), h('th', ''))),
     h('tbody', R.rows.map(r => h('tr',
       h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
@@ -540,12 +545,13 @@ V.assign = function(root, params){
     change(() => E.resetManual(group, term), '자동 배정으로 되돌렸어요');
   }
 };
-/* 한 학생의 공통 예시문: 문장마다 ✕로 빼기 (②·③·내가 쓴 글 공통). o.mark = 학기 표시, o.term = 그 학기만, o.paint = 글자 꾸미기 */
+/* 한 학생의 공통 예시문: 문장마다 ✕로 빼기, 문장 사이 ⇄로 앞뒤 바꾸기 (②·③·내가 쓴 글 공통). o.mark = 학기 표시, o.term = 그 학기만, o.paint = 글자 꾸미기 */
 V.itemList = function(group, row, o){
   o = o || {}; let last = 0;
-  return row.items.filter(x => !o.term || x.term === o.term).map(x => {
+  return row.items.filter(x => !o.term || x.term === o.term).map((x, i, all) => {
+    const swap = i && all[i - 1].term === x.term ? h('button.ex-x.ex-swap', { type:'button', title:'앞 문장과 자리 바꾸기', 'aria-label':`${x.act.name} 예시문을 앞 문장과 바꾸기`, onclick: () => { E.swapPrev(row, x); S.save(); V.rerender(true); } }, '⇄') : null;
     const text = SGB.joinSentences([x.text]), cut = Math.max(0, text.length - 1), mark = o.mark && x.term !== last ? h('span.term-mark', `${x.term}학기`) : null; last = x.term;
-    return h('span.ex-item', mark, o.paint ? o.paint(text.slice(0, cut)) : text.slice(0, cut),
+    return h('span.ex-item', mark, swap, o.paint ? o.paint(text.slice(0, cut)) : text.slice(0, cut),
       h('span.nw', text.slice(cut), h('button.ex-x', { type:'button', title:`이 문장 빼기 (${x.act.name})`, 'aria-label':`${x.act.name} 예시문 빼기`, onclick: () => { E.setCell(row, x.act, false); S.save(); V.rerender(true); toast('이 학생에게서만 뺐어요 · 되돌리려면 Ctrl+Z'); } }, '✕')), ' ');
   });
 };
