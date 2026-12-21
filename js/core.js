@@ -19,6 +19,7 @@ const DEFAULT = () => ({
   counts:{},              // { num: { jayul1: n, … } }  학생마다 따로 정한 예시문 개수 (영역+학기)
   drafts:{},              // { area: { key: {fields, subject, subj, text, checks, at} } }
   asks:[],                // 교사가 AI에게 고쳐 달라고 했던 요청 {t, area, subj, at} — 다음 초안부터 처음부터 반영
+  samples:[],             // 예시 글 {id, area, text} — '이런 느낌으로 써 줘' 하고 AI에게 보여 주는 글. 이 브라우저에만 있어요
   bank:{ sets:[] }        // 문장 은행: 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 골라 넣기
 });
 
@@ -45,6 +46,7 @@ const S = {
     if(!d || typeof d !== 'object') d = base;
     // 빠진 키 채우기
     for(const k of Object.keys(base)) if(d[k] === undefined) d[k] = base[k];
+    if(!Array.isArray(d.samples)) d.samples = [];
     if(!d.bank || !Array.isArray(d.bank.sets)) d.bank = { sets: [] };
     d.settings = Object.assign(base.settings, d.settings||{});
     d.settings.ai = Object.assign(DEFAULT().settings.ai, d.settings.ai||{});

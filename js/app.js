@@ -283,6 +283,14 @@ function settings(root){
       h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, sub))))),
     claudeNote()));
 
+  // claude.ai 안: 어떤 모델로 쓸지
+  if(AI.inClaudeSite()) root.appendChild(h('div.card', { style:{ marginTop:'16px' } }, h('h2', 'Claude 모델'),
+    h('p.sub', '글의 완성도는 모델에 따라 차이가 커요. 사용량은 지금 로그인한 Claude 계정에서 나가요.'),
+    [['complex', '상위 모델 (추천)', '가장 뛰어난 모델로 써요. 조금 더 기다려야 하고 사용량이 더 들어요.'], ['default', '빠른 모델', '답이 빨리 오고 사용량이 적게 들지만, 글이 단조로워질 수 있어요.']].map(([k, l, sub]) =>
+      h('label', { style:{ display:'flex', gap:'12px', padding:'12px 0', borderTop:'1px solid var(--hair)', cursor:'pointer' } },
+        h('input', { type:'radio', name:'aitier', checked: AI.tierWant() === k, onchange: () => { ai.tier = k; S.save(); V.rerender(); } }),
+        h('div', h('b', { style:{ color:'var(--ink)' } }, l), h('div', { style:{ fontSize:'13px', color:'var(--steel)' } }, sub))))));
+
   // claude.ai 밖에서 'Claude 바로 연결'을 골랐을 때 안내
   function claudeNote(){
     if(ai.mode !== 'artifact' || AI.claudeHere() !== 'no') return null;

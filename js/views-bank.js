@@ -462,6 +462,7 @@ V.bank = function(root, params){
         h('p.ai-plan-lead', '활동 하나를 생각나는 대로 적거나 그 활동의 자료를 올려 주세요. "이 활동의 핵심은 ~야", "~가 드러나게 써 줘"처럼 말하듯 적어도 그대로 따라요. 한 번 누르면 활동 하나로 종합해서, 학생마다 다르게 넣을 표현을 여러 개 써 줘요. 나온 뒤에는 아래 칸에 이어서 고쳐 달라고 할 수 있어요. 적은 사실과 자료에 있는 내용만 쓰고, 학생 이름은 보내지 않아요.'),
         memo,
         h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '수업·활동 자료'), h('span.ask', '선택 · 올리면 AI가 읽고 활동 내용을 더 정확히 써요')), mats),
+        h('div.f', { style:{ marginTop:'10px' } }, h('div.lab', h('b', '예시 글'), h('span.ask', '선택 · 이런 느낌으로 써 달라고 보여 주는 글')), V.sampleBox(st.area)),
         h('div.ai-var-opts', { style:{ marginTop:'12px' } },
           h('div', h('span.bank-cap', '활동마다 표현'), seg([[3, '3개'], [5, '5개'], [8, '8개']], count, v => { count = P.count = v; saveSoon(); })),
           h('div', h('span.bank-cap', '분량 (표현 하나당)'), SGB.lenPick({ presets: [[40, '짧게'], [60, '보통'], [90, '길게']], value: target, min: 15, max: limitOf(st), step: 5, onChange: v => { target = P.target = v; saveSoon(); } })),

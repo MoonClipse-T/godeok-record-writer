@@ -369,8 +369,8 @@ function lint(text, area, opts){
   }
   // 행특: 단점을 그대로 적은 표현
   if(area === 'haengteuk'){
-    const f = t.match(/[가-힣]*(부족|미흡|아쉬|아쉽|산만|게으|지각|무단|욱하|지적을)[가-힣]*|(보완|개선|노력|지도|집중력?|관심)이?\s?(필요|요구|요망)[가-힣]*|[가-힣]+\s필요가\s?있[가-힣]*/g);
-    if(f) out.push({ level:'check', hit: Array.from(new Set(f.map(x => x.trim()))).slice(0, 4).join(', '), why:'단점을 그대로 적은 표현일 수 있어요. 가급적 부정적 내용은 지양하고, 꼭 써야 하면 변화 가능성을 함께 적어요 (연수자료 28쪽).' });
+    const f = t.match(/[가-힣]*(부족|미흡|아쉬|아쉽|산만|게으|지각|무단|욱하|지적을)[가-힣]*|(보완|개선|노력|지도|집중력?|관심)이?\s?(필요|요구|요망)[가-힣]*|[가-힣]+\s필요가\s?있[가-힣]*|[가-힣]*[은는ㄴ한인운]\s편이(?:나|지만)|다만|경향이\s?있[가-힣]*|(?:더해|기른|갖춘|보완한|노력한)[가-힣]*(?:다면|지면|하면)/g);
+    if(f) out.push({ level:'check', hit: Array.from(new Set(f.map(x => x.trim()))).slice(0, 4).join(', '), why:'단점을 그대로 적거나 돌려 말한 표현일 수 있어요("~한 편이나"는 단점을 부각해요). 가급적 부정적 내용은 지양하고, 꼭 써야 하면 변화 가능성을 함께 적어요 (연수자료 28쪽).' });
   }
   // 영문
   const en = (t.match(/[A-Za-z][A-Za-z\-]+/g) || []).filter(w => !window.ALLOWED_EN.includes(w.toUpperCase()) && !(opts.allowEn || []).includes(w));

@@ -5,7 +5,7 @@ const { S, h, clear, toast, modal, copyText, neisBytes } = SGB;
 const E = SGB_ENGINE, AI = SGB_AI;
 const V = window.SGB_VIEWS = window.SGB_VIEWS || {};
 
-const TARGETS = { seteuk:[250, 350, 450], haengteuk:[180, 240, 290], club:[250, 350, 450], jayul:null, career:null };
+const TARGETS = { seteuk:[250, 350, 450], haengteuk:[200, 250, 290], club:[250, 350, 450], jayul:null, career:null };
 let lastPrompt = null;
 /* AI 작업은 다른 화면으로 가도 계속돼요 (학생·과목마다 따로). 끝나면 저장하고, 그 화면이 열려 있으면 다시 그려요 */
 const busy = new Map();   // '영역§열쇠' → AbortController
@@ -168,13 +168,16 @@ V.write = function(root, params){
       h('div.chips', Object.keys(window.SUBJECTS).map(k => h('span.chip' + (k === subject ? '.on' : ''), { onclick: () => { d.settings.lastSubject = k; S.save(); nav({ subj: k }); } }, k)))));
   }
   const tgts = TARGETS[area];
-  if(!dr.target) dr.target = tgts ? tgts[1] : Math.min(250, ownLimitChars);
+  if(!dr.target) dr.target = tgts ? tgts[area === 'haengteuk' ? 2 : 1] : Math.min(250, ownLimitChars);
 
   left.appendChild(secHead(area === 'seteuk' ? '수업에서 본 장면' : '관찰한 내용', '칸마다 한두 줄, 완성된 문장이 아니어도 돼요'));
   for(const f of F){
     if(f.type === 'subject'){ left.appendChild(subjectBox(subject, dr, save)); continue; }
     left.appendChild(fieldEl(f, dr, save));
   }
+  // 예시 글 (선택): 잘 쓴 글을 넣어 두면 AI가 그 느낌을 따라 써요
+  left.appendChild(secHead('예시 글', '선택 · 이런 느낌으로 써 달라고 보여 주는 글'));
+  left.appendChild(V.sampleBox(area));
   // 참고 자료 (선택): 이 학생의 보고서·활동지나 수업 자료를 올리면 AI가 함께 읽어요
   left.appendChild(secHead('참고 자료', '선택 · 이 학생의 보고서·활동지나 수업 자료'));
   dr.materials = dr.materials || [];
@@ -232,7 +235,7 @@ V.write = function(root, params){
       if(!n || n < 30) return toast('90 Byte 이상으로 적어 주세요');
       if(n > ownLimitChars) return toast(`이 칸은 ${B(ownLimitChars * 3)}까지예요`);
       dr.target = n; save(); lenEl && lenEl.set(n); lastPrompt = null;
-      doRefine(`전체 분량을 한글 약 ${n}자(공백 포함)로 맞춰 주세요. 내용은 유지하고, 늘릴 때는 입력에 있는 사실만 더 자세히 써 주세요.`);
+      doRefine(`전체 분량을 띄어쓰기 포함 약 ${AI.charsFor(n)}자(${n * 3} Byte)로 맞춰 주세요. 내용은 유지하고, 늘릴 때는 입력에 있는 사실만 더 자세히 써 주세요.`);
     } }, '맞추기'));
   const verify = h('details.verify', h('summary', '입력 전 확인 ', h('span', '기재요령 19쪽 · 스스로 점검')),
     [['fact', '학생의 실제 수행과 다른 허위·과장 내용이 없어요'], ['rule', '기재요령 유의사항(금지 항목·명사형 종결 등)을 지켰어요'], ['mine', '교사인 내가 관찰한 사실로 직접 확인했어요']].map(([k, l]) =>
@@ -314,7 +317,7 @@ V.write = function(root, params){
     clear(meterTxt).append(
       h('span', { style:{ color: b > L ? 'var(--err)' : 'var(--ink)', fontWeight: 700 } }, `${b.toLocaleString()} / ${L.toLocaleString()} Byte`),
       h('span', common ? `개별 ${B(b)} + 공통 ${B(commonBytes)}` : `${t.length}자 (공백 포함)`));
-    const items = E.lint(t, area, { limitChars: ownLimitChars });
+    const items = E.lint(t, area, { limitChars: ownLimitChars }).concat(AI.copiedFrom(area, t).map(x => ({ level:'check', hit: x.length > 40 ? x.slice(0, 40) + '…' : x, why:'넣어 둔 예시 글의 문장과 거의 같아요. 이 학생의 말로 바꿔 주세요.' })));
     const nStop = items.filter(x => x.level === 'stop').length;
     lintCount.className = 'tag ' + (!t.trim() ? 'gray' : nStop ? 'stop' : items.length ? 'check' : 'ok');
     lintCount.textContent = !t.trim() ? '대기' : nStop ? `입력 불가 ${nStop}` : items.length ? `확인 ${items.length}` : '통과';
@@ -330,7 +333,7 @@ V.write = function(root, params){
 
   function renderNotes(){
     clear(notesBox);
-    if(dr.notes) notesBox.appendChild(h('div.callout.warn', { style:{ margin:'0 16px 12px', fontSize:'13px' } }, h('span.ic', '!'), h('div', h('b', area === 'haengteuk' ? 'AI가 빼거나 돌려 쓴 내용' : 'AI가 규칙 때문에 뺀 내용'), h('p', { style:{ whiteSpace:'pre-wrap' } }, dr.notes))));
+    if(dr.notes) notesBox.appendChild(h('div.callout.warn', { style:{ margin:'0 16px 12px', fontSize:'13px' } }, h('span.ic', '!'), h('div', h('b', area === 'haengteuk' ? 'AI가 바꾸거나 뺀 내용 · 확인할 점' : 'AI가 규칙 때문에 뺀 내용'), h('p', { style:{ whiteSpace:'pre-wrap' } }, dr.notes))));
   }
   function collect(){
     const lines = [];
@@ -379,7 +382,14 @@ V.write = function(root, params){
     showBusy();
     try{
       const out = await AI.run(prompt, { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } });
-      const r = AI.splitResult(out);
+      let r = AI.splitResult(out);
+      // NEIS 한도를 넘으면 한 번만 알아서 줄여요 (AI는 Byte를 정확히 세지 못해요)
+      const over = neisBytes(r.text) - ownLimitChars * 3;
+      if(r.text && over > 0 && AI.mode() !== 'copy'){
+        const base = prompt.messages ? { system: prompt.system, user: prompt.messages[0].content } : prompt;
+        const r2 = AI.splitResult(await AI.run(AI.refinePrompt(base, r.text, `지금 글이 ${neisBytes(r.text)} Byte라서 한도 ${ownLimitChars * 3} Byte를 넘습니다. 사실은 되도록 남기고 군더더기를 줄여 ${ownLimitChars * 3 - 20} Byte 안쪽(띄어쓰기 포함 ${Math.max(30, Math.round((ownLimitChars * 3 - 20) / 2.6))}자 이하)으로 맞춰 주세요.`), { signal: ctl.signal, onText: t => { ta.value = AI.splitResult(t).text; } }));
+        if(r2.text && neisBytes(r2.text) < neisBytes(r.text)) r = { text: r2.text, notes: r.notes || r2.notes };
+      }
       if(!r.text) throw new Error('빈 답이 왔어요. 다시 시도해 주세요.');
       ta.value = r.text; dr.text = r.text; dr.aiText = r.text; dr.notes = r.notes; dr.checks = {};   // aiText: AI가 쓴 그대로인지(고쳤는지) 가리는 데 써요
       Array.from(verify.querySelectorAll('input')).forEach(i => i.checked = false);
@@ -414,6 +424,46 @@ V.write = function(root, params){
       h('details.src', h('summary', '작성 원칙 · 기재요령 원문'), h('pre', p.system))),
       [{ label:'프롬프트 복사', run: () => { copyText(txt); return false; } }, { label:'닫기', primary: true }]);
   }
+};
+
+/* 예시 글 칸: ④와 ①에서 함께 써요. 영역마다 따로 모으고, 이 브라우저에만 저장해요 */
+V.sampleBox = function(area){
+  const line = h('div.row', { style:{ gap:'10px', alignItems:'center' } });
+  const draw = () => {
+    const n = AI.samplesOf(area).length;
+    clear(line).append(h('button.btn.sm', { type:'button', onclick: open }, n ? '예시 글 보기 · 더 넣기' : '+ 예시 글 넣기'),
+      n ? h('span.tag.sky', `${n}편`) : null,
+      h('span', { style:{ fontSize:'13px', color:'var(--steel)' } }, n ? '지금 쓰는 내용과 가까운 것부터 8편까지 AI에게 보여 줘요' : '넣어 두면 AI가 글의 흐름과 말투를 따라 써요'));
+  };
+  function open(){
+    const name = window.AREAS[area].name || window.AREAS[area].full;
+    const ta = h('textarea', { rows: 6, placeholder:'잘 쓴 글을 여기에 붙여넣으세요. 여러 편이면 사이를 한 줄 띄워 주세요.\n엑셀에서 여러 칸을 복사해 붙여도 돼요.', style:{ width:'100%', fontSize:'14px', lineHeight:'1.65' } });
+    const rows = h('div', { style:{ maxHeight:'34vh', overflow:'auto', marginTop:'8px' } }), head = h('div.row', { style:{ marginTop:'18px' } });
+    const said = r => toast(r.added ? `예시 글 ${r.added}편을 넣었어요${r.dropped ? ` · 짧거나 겹치는 ${r.dropped}줄은 뺐어요` : ''}` : '넣을 글을 찾지 못했어요. 30자가 넘는 문장만 넣을 수 있어요');
+    const list = () => {
+      const all = AI.samplesOf(area);
+      clear(head).append(h('b', `넣어 둔 예시 글 ${all.length}편`), h('span.spacer'),
+        all.length ? h('button.btn.ghost.sm', { type:'button', onclick: () => { AI.dropSample(area); list(); draw(); toast('예시 글을 모두 지웠어요 · Ctrl+Z로 되돌릴 수 있어요'); } }, '모두 지우기') : null);
+      clear(rows).append(...all.slice().reverse().map(x => h('div.row', { style:{ gap:'8px', padding:'8px 0', borderTop:'1px solid var(--hair)', flexWrap:'nowrap', alignItems:'flex-start' } },
+        h('span', { style:{ flex:1, fontSize:'13.5px', lineHeight:'1.65' } }, x.text),
+        h('button.btn.ghost.sm', { type:'button', title:'이 예시 지우기', 'aria-label':'이 예시 지우기', onclick: () => { AI.dropSample(area, x.id); list(); draw(); } }, '✕'))));
+    };
+    const put = () => { if(!ta.value.trim()) return toast('예시 글을 붙여넣어 주세요'); const r = AI.addSamples(area, ta.value); if(r.added) ta.value = ''; list(); draw(); said(r); };
+    const file = async () => {
+      const fs = await SGB.pickFile(window.SGB_IO.MATERIAL_ACCEPT, true); let raw = '';
+      for(const f of fs){ try{ raw += '\n\n' + (await window.SGB_IO.readMaterial(f)).text; }catch(e){ toast(e.message || `${f.name}을 읽지 못했어요`); } }
+      if(!raw.trim()) return;
+      ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + raw.trim(); toast('파일의 글을 꺼냈어요. 필요 없는 부분과 이름을 지운 뒤 [넣기]를 눌러 주세요');
+    };
+    list();
+    modal(`예시 글 · ${name}`, h('div',
+      h('p', { style:{ marginTop:0, fontSize:'13.5px', color:'var(--slate)' } }, '글의 흐름, 말투, 구체적인 정도만 따라 하고 내용은 가져오지 않아요. 이 브라우저에만 저장하고, 글을 쓸 때 가까운 것만 AI에게 보내요. 명렬표에 없는 이름은 자동으로 가려지지 않으니 학생 이름은 지우고 넣어 주세요.'),
+      ta, h('div.row', { style:{ gap:'8px', marginTop:'8px' } }, h('button.btn.primary.sm', { type:'button', onclick: put }, '넣기'), h('button.btn.sm', { type:'button', onclick: file }, '파일에서 꺼내기')),
+      head, rows), [{ label:'닫기', primary: true }]);
+    setTimeout(() => ta.focus(), 30);
+  }
+  draw();
+  return h('div.f', { style:{ marginBottom:'26px' } }, line);
 };
 
 function hasText(area, s, subject){
