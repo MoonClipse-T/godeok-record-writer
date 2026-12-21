@@ -15,7 +15,8 @@ const DEFAULT = () => ({
   students:[],            // {num, name, total:null|n, memo:''}
   attendance:{ records:[], files:[] },  // records:{date,num,name,type,periods[],reason,src}
   activities:[],          // {id, area, date, name, periods[], grades[], sentences[{id,text}], memo}
-  overrides:{},           // { num: { actId: 'in'|'out' } }
+  overrides:{},           // { num: { actId: 'in'|'out'|'more' } }  more = [+]로 늘린 자리
+  counts:{},              // { num: { jayul1: n, … } }  학생마다 따로 정한 예시문 개수 (영역+학기)
   drafts:{},              // { area: { key: {fields, subject, subj, text, checks, at} } }
   asks:[],                // 교사가 AI에게 고쳐 달라고 했던 요청 {t, area, subj, at} — 다음 초안부터 처음부터 반영
   bank:{ sets:[] }        // 문장 은행: 같은 활동을 여러 표현(A~P)으로 써 두고 학생마다 골라 넣기

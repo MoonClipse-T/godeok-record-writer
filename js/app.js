@@ -17,6 +17,10 @@ function seed(){
   S.save();
 }
 
+/* 지운 운영계획 활동 다시 불러오기 */
+SGB.missingPlan = areas => { const has = new Set(S.d.activities.map(a => a.id)); return window.SCHEDULE_2026.map((x, i) => ({ x, id: 'sch-' + i })).filter(o => areas.includes(o.x.area) && !has.has(o.id) && (!(o.x.grades || []).length || o.x.grades.includes(+S.d.settings.grade))).map(o => o.id); };
+SGB.restorePlan = ids => { S.d.seededIds = (S.d.seededIds || []).filter(id => !ids.includes(id)); S.d.goneActs = (S.d.goneActs || []).filter(g => !ids.includes(g.act.id)); seed(); };
+
 /* ── 라우터 */
 /* 주소는 #이름 만 씀 (claude.ai 아티팩트 규칙). 세부 값(학생·학기 등)은 이 탭에 따로 기억 */
 let pending = null;
@@ -329,13 +333,13 @@ function settings(root){
     h('p', { style:{ fontSize:'14px', color:'var(--slate)', marginTop:0 } }, '다른 컴퓨터에서 이어 쓰려면 백업 파일을 내려받아 그 컴퓨터에서 불러오세요. 예시문만 동료 선생님께 나눠 줄 수도 있어요(학생 정보 제외).'),
     h('div.row',
       h('button.btn.dark', { onclick: () => download(`생기부작성실_백업_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d, null, 1)) }, '전체 백업 내려받기'),
-      h('button.btn', { onclick: () => download(`활동예시문_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind:'activities', activities: d.activities.filter(a => a.sentences.length).map(a => a.only ? Object.assign({}, a, { only: [] }) : a) }, null, 1)) }, '예시문만 내려받기 (공유용)'),
+      h('button.btn', { onclick: () => download(`활동예시문_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind:'activities', activities: d.activities.filter(a => a.sentences.length).map(a => { const x = Object.assign({}, a); if(x.only) x.only = []; delete x.gone; return x; }) }, null, 1)) }, '예시문만 내려받기 (공유용)'),
       h('button.btn', { onclick: async () => {
         const [f] = await pickFile('.json'); if(!f) return;
         try{
           const o = JSON.parse(await f.text());
           if(o.kind === 'activities'){
-            let n = 0;
+            let n = 0; E.forgetGone();
             for(const a of o.activities){
               let t = d.activities.find(x => x.id === a.id) || d.activities.find(x => x.date === a.date && SGB_IO.similar(x.name, a.name) > .6);
               if(!t){ t = Object.assign({}, a, { sentences: [] }); d.activities.push(t); }

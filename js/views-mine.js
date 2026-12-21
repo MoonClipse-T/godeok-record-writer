@@ -33,7 +33,7 @@ function collect(term){
       const common = SGB.joinSentences(parts.map(x => x.text));
       if(!own.trim() && !common) continue;
       items.push({ id: area + '§' + key, area, key, dr: dr || blank(), unsaved: !dr, sid: key, num: row.student.num, cls: '', name: row.student.name, subj: '',
-        lim: window.LIMITS[area].chars, common, parts, ownFirst });
+        lim: window.LIMITS[area].chars, common, parts, row, ownFirst });
     }
   }
   for(const area of Object.keys(window.AREAS)){
@@ -209,9 +209,9 @@ V.mine = function(root, params){
       ta.addEventListener('input', () => commit(ta.value));
       if(it.common){
         const cbox = h('div.mine-common',
-          h('div.mine-common-h', h('b', '공통 예시문'), h('span', '② 문장 배정에서 넣은 문장이라 여기서는 고칠 수 없어요'), h('span.spacer'),
+          h('div.mine-common-h', h('b', '공통 예시문'), h('span', '② 문장 배정에서 넣은 문장이에요. ✕를 누르면 이 학생에게서만 빠져요'), h('span.spacer'),
             h('a', { href:'#write-' + it.area, onclick: e => { e.preventDefault(); SGB.go('write-' + it.area, { t:'assign', term: term || 'all' }); } }, '문장 배정 열기 →')),
-          it.parts.map(x => h('p', h('span.term-mark', `${x.t}학기`), highlight(x.text, q))));
+          it.parts.map(x => h('p', V.itemList(it.area, it.row, { mark: true, term: x.t, paint: t => highlight(t, q) }))));
         const olab = h('div.mine-own-h', h('b', '개인 문장'), h('span', '임원·개인 특기사항 — 여기서 고치면 ③ 학생별 개인 문장에도 그대로 들어가요'));
         if(it.ownFirst) body.append(olab, ta, cbox); else body.append(cbox, olab, ta);
       }else body.appendChild(ta);
@@ -281,16 +281,15 @@ V.mine = function(root, params){
       undo = { msg:`${label}의 개인 문장을 지웠어요.`, at: Date.now(), restore: () => { it.dr.text = old; } };
       keep({ sel: '' }); V.rerender(true); } });
     if(st) acts.push({ label:'예시문도 넣지 않기', danger: true, run: () => {
-      st.per = st.per || {};
-      const oldPer = st.per[it.area], oldText = it.dr.text;
-      st.per[it.area] = 0; it.dr.text = ''; S.save();
-      undo = { msg:`${label}의 글을 모두 지웠어요.`, at: Date.now(), restore: () => { if(oldPer === undefined) delete st.per[it.area]; else st.per[it.area] = oldPer; it.dr.text = oldText; } };
+      const old = JSON.stringify([d.overrides[st.num] || {}, (d.counts || {})[st.num] || {}]), oldText = it.dr.text;
+      E.clearRow(it.area, E.assign(it.area, 0).rows.find(r => r.student.num === st.num), 0); it.dr.text = ''; S.save();
+      undo = { msg:`${label}의 글을 모두 지웠어요.`, at: Date.now(), restore: () => { const [o, c] = JSON.parse(old); d.overrides[st.num] = o; d.counts[st.num] = c; it.dr.text = oldText; } };
       keep({ sel: '' }); V.rerender(true); } });
     modal('이 글 지우기', h('div',
       h('p', { style:{ margin:'0 0 8px', color:'var(--slate)' } }, h('b', { style:{ color:'var(--ink)' } }, label), '의 글은 개인 문장과 공통 예시문으로 되어 있어요.'),
       h('ul.must',
         hasOwn ? h('li', h('b', '개인 문장만 지우기'), ' — 공통 예시문은 그대로 남아요.') : null,
-        h('li', h('b', '예시문도 넣지 않기'), ' — 이 학생의 예시문 수를 0개로 바꿔서 1학기와 2학기 공통 예시문이 모두 빠져요. 우리 반 명렬표에서 다시 바꿀 수 있어요.')),
+        h('li', h('b', '예시문도 넣지 않기'), ' — 이 학생에게 들어간 1학기와 2학기 공통 예시문이 모두 빠져요. ② 문장 배정에서 [자동으로]를 누르면 다시 들어가요.')),
       h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:0 } }, '지운 뒤 화면 위쪽의 [되돌리기]로 바로 살릴 수 있어요.')), acts);
   }
 

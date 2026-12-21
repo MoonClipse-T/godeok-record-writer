@@ -36,11 +36,11 @@ V.write = function(root, params){
   const jk = area + '§' + key;
 
   // 공통 예시문 (자율·자치 / 진로)
-  let common = '', commonBytes = 0, commons = {};
+  let common = '', commonBytes = 0, comRow = null;
   if((area === 'jayul' || area === 'career') && student){
     const R = E.assign(area, 0);          // 특기사항은 학년 단위라 1·2학기 예시문을 함께
     const row = R.rows.find(r => r.student.num === student.num);
-    if(row){ common = row.common; commons = row.commons; commonBytes = neisBytes(common); }
+    if(row){ common = row.common; comRow = row; commonBytes = neisBytes(common); }
   }
   const ownLimitChars = (area === 'jayul' || area === 'career') ? Math.max(0, LIM - Math.ceil(commonBytes / 3) - 1) : LIM;
 
@@ -259,8 +259,8 @@ V.write = function(root, params){
   if(common){
     right.appendChild(h('div.card', { style:{ marginTop:'14px', padding:'16px' } },
       h('div.row', h('b', { style:{ fontSize:'13.5px', color:'var(--ink)' } }, '함께 들어갈 공통 예시문'), h('span.spacer'), h('span.tag.lavender', B(commonBytes))),
-      h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, [1, 2].map(t => commons[t] ? [h('span.term-mark', `${t}학기`), commons[t] + ' '] : null)),
-      h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign', term:'all' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 확인 →')));
+      h('p', { style:{ fontSize:'13.5px', lineHeight:'1.75', margin:'8px 0 0', color:'var(--slate)' } }, V.itemList(area, comRow, { mark: true })),
+      h('a', { href: '#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'assign', term:'all' }); }, style:{ fontSize:'12.5px' } }, '② 문장 배정에서 바꾸기 →')));
   }else if((area === 'jayul' || area === 'career') && student){
     right.appendChild(h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', marginTop:'10px' } }, '배정된 공통 예시문이 없어요. ', h('a', { href:'#write-' + area, onclick: e => { e.preventDefault(); SGB.go('write-' + area, { t:'acts' }); } }, '① 예시문 넣기 →')));
   }
