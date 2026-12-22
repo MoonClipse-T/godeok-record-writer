@@ -15,7 +15,7 @@ const DEFAULT = () => ({
   students:[],            // {num, name, total:null|n, memo:''}
   attendance:{ records:[], files:[] },  // records:{date,num,name,type,periods[],reason,src}
   activities:[],          // {id, area, date, name, periods[], grades[], sentences[{id,text}], memo}
-  overrides:{},           // { num: { actId: 'in'|'out'|'more' } }  more = [+]로 늘린 자리
+  overrides:{},           // { num: { actId: 'in'|'out'|'more'|'cut' } }  more = [+]로 늘린 자리, cut = 날짜를 고쳐 빠진 자리
   counts:{},              // { num: { jayul1: n, … } }  학생마다 따로 정한 예시문 개수 (영역+학기)
   prior:{},               // { jayul2: { num: { acts:[{id,name}], texts:[] } } }  그 학기를 무작위로 배정할 때 피한 '다른 학기에 실제로 넣은 내용'
   fixed:{},               // { num: { actId: 예시문 id } }  나머지만 새로 배정할 때 그대로 두기로 한 예시문

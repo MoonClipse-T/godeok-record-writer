@@ -105,10 +105,13 @@ function priorOf(group, term){
 const notePrior = (group, term, get) => { const m = {}; for(const s of S.d.students){ const p = get(s.num); m[s.num] = { acts: p.acts.map(a => ({ id: a.id, name: a.name })), texts: p.texts.slice() }; } (S.d.prior = S.d.prior || {})[group + term] = m; };
 /* 1학기를 바꿔도 2학기가 흔들리지 않게, 지금 피하고 있는 내용을 적어 두기 */
 function freeze(group, term){ if(!(S.d.prior || {})[group + term]) notePrior(group, term, priorOf(group, term)); }
+/* 날짜를 고친 활동은 바탕에서는 고치기 전 날짜(was)로 자리를 지켜요. 그래야 날짜 하나 고쳤다고 모두의 배정이 다시 섞이지 않아요.
+   출결은 손질(assign) 단계에서 고친 날짜로 견줘요. late = 학기를 옮겨 온 활동이라 바탕에는 아직 없음 */
+const seat = a => a.was ? Object.assign({}, a, { date: a.was }) : a;
 function baseline(group, term){
   const d = S.d;
   const students = d.students.slice().sort((a, b) => a.num - b.num);
-  const acts = pickActs(revive(d.activities, d.goneActs, g => g.act), group, term)
+  const acts = pickActs(revive(d.activities, d.goneActs, g => g.act).filter(a => !a.late).map(seat), group, term)
     .map(a => a.gone && a.gone.length ? Object.assign({}, a, { sentences: revive(a.sentences, a.gone, g => g) }) : a)
     .filter(a => a.sentences.length && (!a.only || students.some(s => isTarget(s, a))));
   const before = priorOf(group, term);
@@ -194,7 +197,7 @@ function assign(group, term){
       const { state: auto, why } = autoState(group, s, a), o = ov[a.id], manual = o === 'in' || o === 'out';
       row.cells[a.id] = { state: manual ? o : auto, auto, why, manual, picks: [], chosen: false };
     }
-    const alive = a => { const x = byId.get(a.id); return x && x.sentences.some(y => y.id === B.sent.get(a.id).id) ? x : null; };
+    const alive = a => { const x = byId.get(a.id); return x && (!x.was || a.only || row.cells[x.id].state === 'in' || ov[x.id]) && x.sentences.some(y => y.id === B.sent.get(a.id).id) ? x : null; };
     const free = a => a && !ov[a.id];
     const more = acts.filter(a => !a.only && ov[a.id] === 'more'), pins = acts.filter(a => !a.only && ov[a.id] === 'in').concat(more);   // more = [+]로 늘린 자리
     const kept = B.pick.map(alive).filter(free);
@@ -205,8 +208,8 @@ function assign(group, term){
     const auto = kept.slice(0, need);
     row.ext = [];
     if(auto.length < need){                       // 개수를 늘렸을 때: 아직 안 넣은 활동에서 이어서
-      const rest = acts.filter(a => !a.only && row.cells[a.id].state === 'in' && free(a) && !auto.includes(a));
-      const rank = a => { const i = B.order.findIndex(x => x.id === a.id); return (i < 0 ? 999 : i) + (B.pick.some(x => x.id === a.id) ? 500 : 0); };
+      const rest = acts.filter(a => !a.only && row.cells[a.id].state === 'in' && (free(a) || ov[a.id] === 'cut') && !auto.includes(a));
+      const rank = a => { const i = B.order.findIndex(x => x.id === a.id); return (i < 0 ? 999 : i) + (B.pick.some(x => x.id === a.id) ? 500 : 0) + (ov[a.id] === 'cut' ? 2000 : 0); };
       rest.sort((x, y) => rank(x) - rank(y));
       const prior = before(s.num).acts, clash = a => pins.concat(auto).some(b => twin(a, b));
       for(const ok of [a => !clash(a) && !prior.some(b => twin(a, b)), a => !clash(a), () => true])
@@ -366,6 +369,52 @@ function removeFrom(a, list, whole){
   if(!d.students.length) forgetGone(g);
   return hit;
 }
+/* 활동 날짜를 date로 고치면 누가 달라지는지 (고치기 전에 보여 주기)
+   drop: 그날 출결 때문에 빠질 학생 · back: 이제 그 시간에 있었던 것이 되는 학생(again = 날짜를 고쳐 빠졌던 예시문이 돌아옴) · check: 결시교시 정보가 모자란 학생 */
+function dateEffect(a, date){
+  const next = Object.assign({}, a, { date }), res = { drop: [], back: [], check: [], have: coveredMonths().has(date.slice(0, 7)) };
+  delete next.noDate;
+  if(a.only) return res;
+  const g = groupOf(a), t = termOf(a.date), read = () => new Map(assign(g, t).rows.map(r => [r.student.num, r]));
+  const rows = t ? read() : new Map(), own = r => r.manual || r.ext.length || countOf(r.student.num, g, t) !== null;
+  let after = null;
+  if(t && t === termOf(date)){ const old = [a.date, a.was]; if(!a.was) a.was = a.date; a.date = date; try{ after = read(); }finally{ a.date = old[0]; if(old[1]) a.was = old[1]; else delete a.was; } }
+  for(const s of S.d.students){
+    const was = absenceFor(s, a), now = absenceFor(s, next), c = rows.has(s.num) ? rows.get(s.num).cells[a.id] : null;
+    if(now && now.state === 'check') res.check.push({ s, why: now.why, kept: !!(c && c.chosen && c.manual) });
+    if(now && c && c.chosen && !(now.state === 'check' && c.manual)) res.drop.push({ s, why: now.why });
+    const again = !!(after && c && !c.chosen && !own(rows.get(s.num)) && after.get(s.num).cells[a.id].chosen);
+    if(was && !now || again) res.back.push({ s, why: was ? was.why : '', again });
+  }
+  return res;
+}
+/* 활동 날짜 고치기. 고친 날짜의 출결과 맞지 않는 학생에게서만 빼고(직접 넣은 칸도), 다른 칸과 다른 학생은 그대로 둬요.
+   뺀 자리는 다른 예시문으로 채우지 않아요. 자동으로 배정된 학생은 날짜를 되돌리면 그 예시문이 돌아오고, 손본 학생('cut')은 돌아오지 않아요. 반환: { drop: [번호], moved: 학기가 바뀌었는지 } */
+function setDate(a, date){
+  const d = S.d, g = groupOf(a), t = termOf(a.date), to = termOf(date);
+  if(!to || a.date === date) return { drop: [], moved: false };
+  const from = a.date, drop = new Set(dateEffect(a, date).drop.map(x => x.s.num));
+  if(!a.dateFrom) a.dateFrom = from;
+  if(a.dateFrom === date) delete a.dateFrom;
+  if(to !== t){                                   // 학기가 바뀌면 지금 배정에서는 빠지고, 새 학기의 고를 수 있는 활동이 돼요
+    const at = d.activities.indexOf(a);
+    removeFrom(a, a.sentences, true);
+    delete a.was; a.date = date; a.late = true;
+    d.activities.splice(at, 0, a);
+    return { drop: [], moved: true };
+  }
+  if(d.students.length) for(const r of assign(g, t).rows){
+    const num = r.student.num, c = r.cells[a.id], out = !!(c && c.chosen) && drop.has(num);
+    if(!(r.manual || r.ext.length || countOf(num, g, t) !== null)) continue;
+    settle(r, g, t);
+    if(out) setCount(num, g, t, r.n[t] - 1);
+    if(out || c && !c.chosen && c.auto !== 'in' && !d.overrides[num][a.id]) d.overrides[num][a.id] = 'cut';
+  }
+  if(!a.was) a.was = from;
+  if(a.was === date) delete a.was;
+  a.date = date;
+  return { drop: Array.from(drop), moved: false };
+}
 const removeSentence = (a, x) => removeFrom(a, [x]);
 const clearSentences = a => removeFrom(a, a.sentences.slice());
 const removeActivity = a => removeFrom(a, a.sentences, true);
@@ -373,7 +422,7 @@ const removeActivity = a => removeFrom(a, a.sentences, true);
 function forgetGone(group, term){
   const d = S.d, mine = a => (!group || groupOf(a) === group) && (!+term || termOf(a.date) === +term);
   d.goneActs = (d.goneActs || []).filter(g => !mine(g.act));
-  d.activities.forEach(a => { if(mine(a)) delete a.gone; });
+  d.activities.forEach(a => { if(mine(a)){ delete a.gone; delete a.was; delete a.late; } });
 }
 /* 고른 학기만 무작위로 새로 배정. 다른 학기는 건드리지 않고, 다른 학기에 지금 실제로 넣은 내용과 되도록 겹치지 않게 골라요.
    term 0 = 1학기를 새로 고른 뒤 2학기를 이어서. keep = 직접 넣거나 뺀 칸(그 예시문까지)과 학생별 개수는 그대로 두기
@@ -401,7 +450,7 @@ function overlaps(group, term){
 /* [+]로 늘린 자리는 다시 고르게 (개수는 그대로) */
 function dropMore(group, term){
   const ids = new Set(activitiesFor(group, term).map(a => a.id));
-  for(const o of Object.values(S.d.overrides)) for(const id of Object.keys(o)) if(o[id] === 'more' && ids.has(id)) delete o[id];
+  for(const o of Object.values(S.d.overrides)) for(const id of Object.keys(o)) if((o[id] === 'more' || o[id] === 'cut') && ids.has(id)) delete o[id];
 }
 /* 학생당 개수를 새로 정할 때: 학생마다 따로 정한 개수 지우기 */
 function clearCounts(group, term){ S.d.students.forEach(s => { for(const t of terms(term)) dropCount(s.num, group, t); }); dropMore(group, term); }
@@ -459,5 +508,5 @@ function lint(text, area, opts){
   return out;
 }
 
-window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, forgetGone, randomize, overlaps, swapPrev, shuffleOrder, clearOrder, setPickN, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
+window.SGB_ENGINE = { activitiesFor, isTarget, absenceFor, assign, countOf, setCount, dropCount, setCell, bump, clearCounts, clearRow, resetManual, removeSentence, clearSentences, removeActivity, dateEffect, setDate, forgetGone, randomize, overlaps, swapPrev, shuffleOrder, clearOrder, setPickN, fillGaps, coveredMonths, strayRecords, pickNFor, defaultPickN, perActFor: pickNFor, lint, todayISO, compactPeriods, sameStudent };
 })();

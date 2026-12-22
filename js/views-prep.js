@@ -277,7 +277,7 @@ V.activities = function(root, params){
     return h('div.act',
       h('div.act-head',
         h('b', a.name), warn, a.memo ? h('span.tag.check', { title: a.memo }, '확인 메모') : null,
-        h('span.meta', `${actDate(a)}${a.periods.length ? ' · ' + a.periods.map(SGB.periodLabel).join('·') : a.only ? '' : ' · 교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
+        h('span.meta', dateBtn(a), `${a.periods.length ? ' · ' + a.periods.map(SGB.periodLabel).join('·') : a.only ? '' : ' · 교시 ?'}${a.dept ? ' · ' + a.dept : ''}${a.grades && a.grades.length ? ' · ' + a.grades.join('·') + '학년' : ''}`),
         h('span.act-btns', h('span.tag.' + (a.sentences.length ? 'ok' : 'gray'), `예시문 ${a.sentences.length}`),
         h('button.btn.ghost.sm', { 'aria-expanded': String(open), onclick: e => {
           const btn = e.currentTarget, show = body.style.display === 'none';
@@ -291,6 +291,62 @@ V.activities = function(root, params){
 };
 /* 활동 날짜 표시 (임원처럼 날짜가 없는 활동은 학기로) */
 const actDate = (a, style) => a.noDate ? `${termOf(a.date)}학기` : fmtDate(a.date, style);
+/* 누르면 날짜를 고치는 글자 (임원처럼 날짜가 없는 활동은 글자만) */
+function dateBtn(a, style){
+  const txt = style === 'grid' ? actDate(a, 'short').replace(/\(.\)/, '') : actDate(a);
+  return a.noDate ? txt : h('button.date-btn' + (a.dateFrom ? '.moved' : ''), { type:'button', 'aria-label': `${a.name} 날짜 고치기, 지금 ${actDate(a)}`,
+    title: `${a.name}\n${actDate(a)}${a.dateFrom ? ` (처음 날짜 ${fmtDate(a.dateFrom)})` : ''} — 누르면 날짜를 고쳐요`, onclick: e => { e.stopPropagation(); editDate(a); } }, txt);
+}
+const inYear = x => x >= window.TERMS[1].start && x <= window.TERMS[2].end;
+/* 고친 뒤 알림 */
+function dateToast(a, r){
+  if(r.moved) return `${fmtDate(a.date)}로 고쳤어요 · ${termOf(a.date)}학기 활동으로 옮겨졌어요`;
+  return `${fmtDate(a.date)}로 고치고 출결을 다시 견줬어요` + (r.drop.length ? ` · ${r.drop.map(n => n + '번').join(', ')}에게서 뺐어요` : '');
+}
+/* 날짜만 고치기: 고른 날짜의 출결로 누가 달라지는지 먼저 보여 줘요 */
+function editDate(a){
+  const inp = h('input', { type:'date', value: a.date, min: window.TERMS[1].start, max: window.TERMS[2].end, 'aria-label':'활동 날짜', oninput: () => show() });
+  const move = n => { const t = new Date((inp.value || a.date) + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); inp.value = t.toISOString().slice(0, 10); show(); };
+  const box = h('div.date-info', { 'aria-live':'polite' });
+  const names = l => l.map(x => `${x.s.num}번 ${x.s.name} (${x.why})`).join(', ');
+  function show(){
+    const v = inp.value; clear(box);
+    const add = (t, cls) => box.appendChild(h('p' + (cls || ''), t));
+    if(!v) return add('날짜를 골라 주세요.');
+    if(!inYear(v)) return add('올해 학년도의 날짜가 아니에요.', '.bad');
+    const wd = new Date(v + 'T00:00:00Z').getUTCDay();
+    add([h('b', fmtDate(v)), v === a.date ? ' — 지금 날짜예요.' : ` — 지금은 ${fmtDate(a.date)}예요.`]);
+    if(wd === 0 || wd === 6) add('주말이에요. 날짜가 맞는지 확인해 주세요.', '.bad');
+    if(v === a.date) return;
+    if(termOf(v) !== termOf(a.date)) return add(`${termOf(v)}학기로 옮겨져요. 이 활동은 ${termOf(a.date)}학기 배정에서 빠지고, ${termOf(v)}학기 표에서 칸을 눌러 다시 넣을 수 있어요.`, '.bad');
+    if(a.only) return add('참가자 명단이 있는 활동이라 출결과 견주지 않아요. 날짜만 바뀌어요.');
+    const r = E.dateEffect(a, v);
+    if(!r.have) add('이 달의 출결 파일이 아직 없어서 모두 참석으로 계산돼요.', '.bad');
+    if(r.drop.length) add([h('b', '예시문이 빠지는 학생: '), names(r.drop)]);
+    const again = r.back.filter(x => x.again), free = r.back.filter(x => !x.again);
+    if(again.length) add([h('b', '예시문이 다시 들어가는 학생: '), again.map(x => `${x.s.num}번 ${x.s.name}`).join(', ')]);
+    if(free.length) add([h('b', '이제 참석으로 바뀌는 학생: '), names(free), '. 예시문은 저절로 들어가지 않으니, 넣으려면 표의 칸을 눌러 주세요.']);
+    if(r.check.length) add([h('b', '확인이 필요한 학생: '), names(r.check), r.check.some(x => x.kept) ? '. 직접 넣은 칸은 그대로 둬요.' : '']);
+    if(!r.drop.length && !r.back.length && !r.check.length && r.have) add('이 날짜로 고쳐도 출결 때문에 달라지는 학생은 없어요.');
+  }
+  show();
+  modal('날짜 고치기', h('div', h('p', { style:{ margin:'0 0 12px' } }, h('b', a.name), a.periods.length ? ' · ' + a.periods.map(SGB.periodLabel).join('·') : a.only ? '' : ' · 교시 미정'),
+    h('div.date-row', h('button.btn.sm', { type:'button', onclick: () => move(-1) }, '← 하루 전'), inp, h('button.btn.sm', { type:'button', onclick: () => move(1) }, '하루 뒤 →'),
+      a.dateFrom ? h('button.btn.ghost.sm', { type:'button', onclick: () => { inp.value = a.dateFrom; show(); } }, `처음 날짜로 (${fmtDate(a.dateFrom, 'short')})`) : null),
+    a.memo ? h('p', { style:{ fontSize:'12.5px', color:'var(--d-peach)', margin:'10px 0 0' } }, '※ ' + a.memo) : null, box,
+    h('p', { style:{ fontSize:'12.5px', color:'var(--steel)', margin:'12px 0 0' } }, '출결이 달라지는 학생만 바뀌고, 다른 칸과 다른 학생은 그대로예요. 되돌리려면 Ctrl+Z를 누르세요.')),
+    [{ label:'취소' }, { label:'날짜 고치기', primary: true, run: () => {
+      if(!inp.value || !inYear(inp.value)){ toast('올해 학년도의 날짜를 골라 주세요'); return false; }
+      if(inp.value === a.date) return;
+      const r = changeDate(a, inp.value); S.save(); V.rerender(true); toast(dateToast(a, r));
+    } }]);
+}
+function changeDate(a, date){
+  const r = E.setDate(a, date);
+  // "예시문 파일에는 …로 적혀 있어요" 안내는 그 날짜로 고치면 지워요
+  if(a.memo) a.memo = a.memo.replace(`예시문 파일에는 ${fmtDate(date, 'short')}로 적혀 있어요.`, '').replace(/\s{2,}/g, ' ').trim();
+  return r;
+}
 const mineOf = only => { const s = S.d.settings; return (only || []).filter(p => +p.g === +s.grade && +p.c === +s.cls); };
 
 /* 읽은 예시문을 넣기 전에 보여 주고 고르기 */
@@ -302,6 +358,8 @@ function previewSentences(files, fail){
   // 예전에 잘못 읽어 생긴 활동 (이름에 날짜나 "생기부 기재 내용"이 섞임) · 같은 파일에서 만든 활동
   const stale = a => a.custom && a.src && (src.has(a.src) || IO.DATE_RE.test(a.name) || /생기부\s*기재/.test(a.name));
   const live = d.activities.filter(a => !stale(a));
+  // 앞서 날짜를 고친 활동은 같은 파일을 다시 올려도 고친 날짜로 넣어요
+  for(const b of mine) b.dates = b.dates.map(x => { const f = d.activities.find(a => a.dateFrom === x && IO.similar(a.name, b.name) === 1); if(f) (b.fixes = b.fixes || {})[f.date] = x; return f ? f.date : x; });
   // 날짜가 적혀 있지 않은 예시문은 이름이 같은 운영계획 활동에 모두 연결
   const byName = (b, base) => b.dates.length || b.only ? [] : base.filter(a => !a.noDate && !a.only && (!a.grades || !a.grades.length || a.grades.includes(g)) && IO.similar(a.name, b.name) >= .9 && (!b.term || termOf(a.date) === b.term));
   const oldYear = b => b.dates.length > 0 && b.dates.every(x => x < window.TERMS[1].start || x > window.TERMS[2].end);
@@ -316,6 +374,7 @@ function previewSentences(files, fail){
       h('div.xl-h', h('b', b.name), h('span.tag.gray', `예시문 ${b.sentences.length}개`),
         b.only ? h('span.tag.check', our.length ? `해당 학생만 · 우리 반 ${our.length}명` : '해당 학생만 · 우리 반 없음') : null),
       h('p', sl.map(x => x.noDate ? `${b.term || d.settings.term}학기 (날짜 없음)` : `${fmtDate(x.date, 'short')} ${x.act ? (x.act.date !== x.date ? `→ 운영계획 ${fmtDate(x.act.date, 'short')} 활동에` : '운영계획과 연결') : b.only ? '새 활동' : '새 활동 (교시를 정해 주세요)'}`).join(' · ')),
+      b.fixes ? h('p.xl-note', Object.entries(b.fixes).map(([to, x]) => `파일에는 ${fmtDate(x, 'short')}이지만 앞서 고친 ${fmtDate(to, 'short')}로 넣어요.`).join(' ')) : null,
       old ? h('p.xl-warn', '올해 학년도의 날짜가 아니라서 체크를 풀어 두었어요.') : null,
       our.length ? h('p', '우리 반: ' + our.map(p => p.name).join(', ')) : null,
       b.total && b.only && b.total !== b.only.length ? h('p.xl-warn', `명단 제목에는 ${b.total}명인데 ${b.only.length}명을 읽었어요. 확인해 주세요.`) : null,
@@ -344,6 +403,7 @@ function previewSentences(files, fail){
         if(!act){
           act = { id: uid('act'), area: b.area, date: x.date, name: b.name, periods: [], grades: b.grade ? [b.grade] : [], sentences: [], custom: true };
           if(x.noDate) act.noDate = true;
+          if(b.fixes && b.fixes[x.date]) act.dateFrom = b.fixes[x.date];
           d.activities.push(act);
         }else if(!x.noDate && act.date !== x.date){
           const m = `예시문 파일에는 ${fmtDate(x.date, 'short')}로 적혀 있어요.`;
@@ -383,6 +443,8 @@ function editActivity(a, term, defArea){
     { label:'취소' },
     { label:'저장', primary: true, run: () => {
       if(!name.value.trim() || !date.value){ toast('활동명과 날짜를 넣어 주세요'); return false; }
+      if(!inYear(date.value)){ toast('올해 학년도의 날짜를 골라 주세요'); return false; }
+      const moved = !isNew && !a.noDate && a.date !== date.value ? changeDate(a, date.value) : null;
       if(a.noDate && a.date !== date.value) delete a.noDate;
       if(!limited) delete a.only;
       else if(d.students.length || !a.only) a.only = (a.only || []).filter(p => !mineOf([p]).length).concat(d.students.filter(s => mineSet.has(s.num)).map(s => ({ g: +d.settings.grade, c: +d.settings.cls, n: s.num, name: s.name })));
@@ -390,7 +452,7 @@ function editActivity(a, term, defArea){
       a.periods = P.filter(p => chosen.has(p)).map(p => /^\d$/.test(p) ? +p : p);
       a.grades = grades.value.split(/[,\s]+/).map(Number).filter(Boolean);
       if(isNew){ E.forgetGone(a.area === '진로' ? 'career' : 'jayul', termOf(a.date)); d.activities.push(a); }
-      S.save(); V.rerender();
+      S.save(); V.rerender(); if(moved) toast(dateToast(a, moved));
     } }
   ].filter(Boolean));
 }
@@ -438,7 +500,7 @@ V.assign = function(root, params){
     h('p', '특기사항은 학년 단위로 500자예요. ', h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); go(group, 'all'); } }, '1·2학기 통합으로 보기 →')))));
 
   if(gaps && R.acts.length) root.appendChild(h('div.callout', h('span.ic', 'ⓘ'), h('div',
-    h('p', h('b', `①에서 지운 예시문만큼 ${gapWho}명의 개수가 줄어 있어요. `), h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); E.fillGaps(group, term); S.save(); V.rerender(true); toast('줄어든 자리를 다른 예시문으로 채웠어요'); } }, '다른 예시문으로 채우기')))));
+    h('p', h('b', `${R.acts.some(a => a.was) ? '지운 예시문이나 고친 날짜 때문에' : '①에서 지운 예시문만큼'} ${gapWho}명의 개수가 줄어 있어요. `), h('a', { href:'#write-' + group, onclick: e => { e.preventDefault(); E.fillGaps(group, term); S.save(); V.rerender(true); toast('줄어든 자리를 다른 예시문으로 채웠어요'); } }, '다른 예시문으로 채우기')))));
 
   // 출결 달 확인
   const missing = R.months.filter(m => !m.have);
@@ -456,9 +518,9 @@ V.assign = function(root, params){
   const legend = h('div.row', { style:{ fontSize:'12.5px', color:'var(--slate)', margin:'0 0 8px' } },
     h('span', h('span.cellmark.in', '3'), ' 넣음(예시문 번호)'), h('span', h('span.cellmark.skip', '·'), ' 참석, 이번엔 안 넣음'), h('span', h('span.cellmark.skip', '–'), ' 해당 없음(명단에 없음)'), h('span', h('span.cellmark.out', '✕'), ' 출결로 뺌'),
     h('span', h('span.cellmark.man', '✎'), ' 직접 정함'), h('span', h('span.cellmark.na', '?'), ' 확인 필요(교시 정보 부족)'),
-    h('span.spacer'), h('span', '칸을 누르면 넣기 ↔ 빼기. 다른 칸은 그대로예요'));
+    h('span.spacer'), h('span', '칸을 누르면 넣기 ↔ 빼기 · 맨 위 날짜를 누르면 날짜 고치기'));
   const thead = h('thead', h('tr', h('th', '번호'), h('th', '이름'),
-    R.acts.map(a => h('th.c', { title: `${a.name} · ${actDate(a)} ${a.periods.map(SGB.periodLabel).join('·')}` }, `${actDate(a, 'short').replace(/\(.\)/, '')}`, h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
+    R.acts.map(a => h('th.c', { title: `${a.name} · ${actDate(a)} ${a.periods.map(SGB.periodLabel).join('·')}` }, dateBtn(a, 'grid'), h('br'), h('span', { style:{ fontWeight:'400', color:'var(--steel)' } }, short(a.name)))),
     h('th', '개수'), h('th', '글자수')));
   const tbody = h('tbody', R.rows.map(r => h('tr',
     h('td.num', r.student.num), h('td', { style:{ whiteSpace:'nowrap' } }, r.student.name),
